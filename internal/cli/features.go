@@ -45,7 +45,7 @@ func featureCommand(ctx context.Context, action string, args []string, out io.Wr
 	if asJSON {
 		return json.NewEncoder(out).Encode(features)
 	}
-	_, err = fmt.Fprintf(out, "Dashboard %t\nAuto-refresh %t\nLog watch %t\nProxy and relay %t\nAuto-start %t\n",
-		features.Dashboard, features.AutoRefresh, features.LogWatch, features.Proxy, features.AutoStart)
+	_, err = fmt.Fprintf(out, "Dashboard %t\nAuto-refresh %t\nLog watch %t\nProxy and relay %t\nWeekly window start %t\nAuto-start %t\n",
+		features.Dashboard, features.AutoRefresh, features.LogWatch, features.Proxy, features.WeeklyStart, features.AutoStart)
 	return err
 }

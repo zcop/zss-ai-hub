@@ -88,6 +88,8 @@ func (ui *nativeUI) start(a action) {
 		ui.busy = "Checking usage…"
 	case "next":
 		ui.busy = "Switching…"
+	case "start-weekly":
+		ui.busy = "Starting weekly windows…"
 	}
 	go func() {
 		var update dashboardUpdate

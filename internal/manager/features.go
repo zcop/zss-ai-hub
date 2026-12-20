@@ -12,15 +12,16 @@ type Features struct {
 	LogWatch    bool `json:"log-watch"`
 	Proxy       bool `json:"proxy"`
 	AutoStart   bool `json:"auto-start"`
+	WeeklyStart bool `json:"weekly-start"`
 }
 
 func (m *Manager) Features(ctx context.Context) (Features, error) {
-	features := Features{Dashboard: true, AutoRefresh: true, LogWatch: true, Proxy: true}
+	features := Features{Dashboard: true, AutoRefresh: true, LogWatch: true, Proxy: true, WeeklyStart: true}
 	if m.db == nil {
 		return features, ctx.Err()
 	}
 	rows, err := m.db.QueryContext(ctx, `SELECT key, value FROM settings WHERE key IN
-		('feature.dashboard','feature.auto-refresh','feature.log-watch','feature.proxy',?)`, autoStartKey)
+		('feature.dashboard','feature.auto-refresh','feature.log-watch','feature.proxy','feature.weekly-start',?)`, autoStartKey)
 	if err != nil {
 		return features, err
 	}
@@ -43,6 +44,8 @@ func (m *Manager) Features(ctx context.Context) (Features, error) {
 			features.LogWatch = on
 		case "feature.proxy":
 			features.Proxy = on
+		case "feature.weekly-start":
+			features.WeeklyStart = on
 		case autoStartKey:
 			features.AutoStart = on
 		}
@@ -62,7 +65,7 @@ func (m *Manager) SetFeatures(ctx context.Context, names []string, enabled bool)
 // enables and disables from a single dashboard edit, in one transaction.
 func (m *Manager) UpdateFeatures(ctx context.Context, changes map[string]bool) error {
 	if len(changes) == 0 {
-		return errors.New("specify dashboard, auto-refresh, log-watch, proxy or auto-start")
+		return errors.New("specify dashboard, auto-refresh, log-watch, proxy, weekly-start or auto-start")
 	}
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -72,7 +75,7 @@ func (m *Manager) UpdateFeatures(ctx context.Context, changes map[string]bool) e
 	for name, enabled := range changes {
 		var key string
 		switch name {
-		case "dashboard", "auto-refresh", "log-watch", "proxy":
+		case "dashboard", "auto-refresh", "log-watch", "proxy", "weekly-start":
 			key = "feature." + name
 		case "auto-start":
 			key = autoStartKey

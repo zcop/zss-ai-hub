@@ -91,6 +91,9 @@ func checkAdvice(p manager.Profile, now time.Time) string {
 	case p.Live != nil && p.Live.RetryAt != nil && p.Live.RetryAt.After(now):
 		return "Provider retry in " + due(p.Live.RetryAt, now)
 	}
+	if p.NeedsWeeklyStart(now) {
+		return "Weekly timer not started. F3 > Start weekly windows."
+	}
 	switch p.Health {
 	case "auth_required", "refresh_failed":
 		return "Sign-in required. J to re-login"
@@ -176,10 +179,14 @@ func (d *dashboard) detailLines(p manager.Profile, now time.Time, page, width in
 			detailRow("Token expiry", utcStamp(p.ExpiresAt)),
 		}
 	default:
+		weeklyReset := resetCountdown(week.ResetAt, now)
+		if p.NeedsWeeklyStart(now) {
+			weeklyReset = "start"
+		}
 		lines = []string{
 			d.checkSchedule(p, now),
 			detailRow(quotaSummary(p, now)),
-			detailRow("Reset", windowValues(resetCountdown(short.ResetAt, now), resetCountdown(week.ResetAt, now))),
+			detailRow("Reset", windowValues(resetCountdown(short.ResetAt, now), weeklyReset)),
 			detailRow("Advice", checkAdvice(p, now)),
 		}
 	}

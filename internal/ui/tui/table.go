@@ -100,6 +100,9 @@ func (d *dashboard) tableRow(l layout, p manager.Profile, selected, next bool, n
 			left, right := "-", "-"
 			if !cached {
 				left, right = resetCountdown(short.ResetAt, now), resetCountdown(week.ResetAt, now)
+				if p.NeedsWeeklyStart(now) {
+					right = "start"
+				}
 			}
 			value = windowPair(left, right, shortResetWidth, col.size)
 		case "refills":

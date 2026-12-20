@@ -44,6 +44,7 @@ var menus = map[byte][]item{
 		{'V', "View cached quota pools", "View saved quotas, credits and reset times."},
 		{'U', "Refresh live usage", "Check this account. Auto mode may switch profiles."},
 		{keyRefill, "Use reset credit", "List reset credits for the selected profile."},
+		{startWeekly, "Start weekly windows", "Ping Codex profiles with a full 5h balance and no weekly reset."},
 		{'?', "Preview next switch", "Preview failover using saved quota readings."},
 		{'#', "Available models", "List models for this profile using the provider CLI."},
 	},
@@ -55,7 +56,7 @@ var menus = map[byte][]item{
 		{menuDisplay, "Display", "Sorting and redraw timing for this dashboard."},
 	},
 	menuManager: {
-		{'G', "Features and startup...", "Dashboard, refresh, log watch, proxy and startup."},
+		{'G', "Features and startup...", "Dashboard, refresh, weekly window start, log watch, proxy and startup."},
 		{'H', "Paths and credentials...", "View local paths, storage and CLI commands."},
 		{'6', "Capture live token", "Save refreshed credentials to the active profile."},
 		backToSettings,
@@ -150,6 +151,13 @@ func (d *dashboard) menuKey(key byte) (byte, bool) {
 	menu := menus[v.kind]
 	first, end := d.menuRange(menu)
 	section := v.kind != keyF5 && menuTab(v.kind) == keyF5
+	if v.kind == keyF3 && key == 'P' {
+		key = startWeekly
+	}
+	if key == startWeekly {
+		d.panel = panel{}
+		return key, true
+	}
 	switch {
 	case key == keyF1 || key == 'q' || key == 'Q':
 		d.panel = panel{}

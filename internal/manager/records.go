@@ -15,6 +15,7 @@ type record struct {
 	digest, identity        []byte
 	busyUntil               *time.Time
 	weeklyHint, weeklyProbe time.Time
+	weeklyStart             time.Time
 	deferWeeklyChecks       bool
 	// For the working login, home and credential point to the only grant
 	// the client may rotate. Keep its private storage location separately.
@@ -44,7 +45,7 @@ const profileQuery = `
 		q.snapshot, j.expires_at, rc.health, rc.http_status, rc.checked_at,
 		w.home_path, w.credential_path, w.saved_digest, p.refresh_interval_seconds,
 		(SELECT json_group_object(f.family,f.until_at) FROM family_holds f WHERE f.profile_id=p.id),
-		COALESCE(hint.value,''), COALESCE(probe.value,''), COALESCE(lim.value,'')
+	COALESCE(hint.value,''), COALESCE(probe.value,''), COALESCE(weekly_start_setting.value,''), COALESCE(lim.value,'')
 	FROM profiles p JOIN credential_observations o ON p.id = o.profile_id
 	LEFT JOIN active_profiles a ON a.provider=p.provider AND a.profile_id=p.id
 	LEFT JOIN live_checks l ON p.id=l.profile_id
@@ -54,6 +55,7 @@ const profileQuery = `
 	LEFT JOIN working_homes w ON p.provider=w.provider AND p.id=w.profile_id
 	LEFT JOIN settings hint ON hint.key=p.provider||'.weekly_reset_hint'
 	LEFT JOIN settings probe ON probe.key=p.provider||'.weekly_probe.'||p.id
+	LEFT JOIN settings weekly_start_setting ON weekly_start_setting.key=p.provider||'.weekly_start.'||p.id
 	LEFT JOIN settings lim ON l.http_status=429 AND lim.key=p.provider||'.limit.'||p.id
 	WHERE p.provider = ?`
 
@@ -68,12 +70,12 @@ func scanRecord(adapter Provider, row interface{ Scan(...any) error }) (record, 
 	var failures int
 	var workHome, workCredential sql.NullString
 	var storedDigest []byte
-	var holds, hint, probe, limit string
+	var holds, hint, probe, start, limit string
 	err := row.Scan(&r.ID, &r.Provider, &r.Name, &r.Enabled, &r.home, &r.credential,
 		&r.Status, &r.CheckedAt, &r.AuthMode, &r.digest, &r.identity,
 		&r.LastTokenRefresh, &r.ExpiresAt, &r.RemovedAt, &r.CooldownUntil, &r.Active,
 		&health, &status, &checked, &next, &retry, &failures, &snapshot, &r.busyUntil, &relayHealth, &relayStatus, &relayTime,
-		&workHome, &workCredential, &storedDigest, &r.RefreshIntervalSeconds, &holds, &hint, &probe, &limit)
+		&workHome, &workCredential, &storedDigest, &r.RefreshIntervalSeconds, &holds, &hint, &probe, &start, &limit)
 	if err != nil {
 		return record{}, err
 	}
@@ -83,6 +85,9 @@ func scanRecord(adapter Provider, row interface{ Scan(...any) error }) (record, 
 	}
 	if probe != "" {
 		r.weeklyProbe, _ = time.Parse(time.RFC3339Nano, probe)
+	}
+	if start != "" {
+		r.weeklyStart, _ = time.Parse(time.RFC3339Nano, start)
 	}
 	if workHome.Valid {
 		r.storage = &profileStorage{home: r.home, credential: r.credential, digest: storedDigest}

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -12,6 +13,10 @@ import (
 // A confirmation captures a specific change, never a toggle that could
 // reverse itself if another dashboard updates the catalog in the meantime.
 func (d *dashboard) confirmAction(key byte) {
+	if key == startWeekly {
+		d.confirmWeeklyStart()
+		return
+	}
 	if key == 'W' && !d.canStartWatch() {
 		return
 	}
@@ -63,6 +68,8 @@ func (d *dashboard) confirmView() string {
 	v := d.panel
 	title, note := "", ""
 	switch v.action {
+	case startWeekly:
+		title, note = "Start weekly windows", "Sends one small isolated Codex ping to each eligible full-balance profile. This consumes a small amount of quota."
 	case 'B':
 		title, note = "Disable profile", "Removes it from rotation and scheduled checks. Disabling the active profile clears its selection."
 	case 'b':
@@ -156,6 +163,28 @@ func (d *dashboard) confirmKey(key byte) operation {
 
 	action, id, autoStart, provider := v.action, v.id, v.autoStart, v.provider
 	d.panel = panel{}
+	if action == startWeekly {
+		d.busy = true
+		d.message = "Starting weekly windows"
+		return func(ctx context.Context, m *manager.Manager) string {
+			report, err := m.StartWeeklyWindows(ctx)
+			if err != nil {
+				return "Could not start weekly windows."
+			}
+			started, skipped := 0, 0
+			for _, item := range report.Results {
+				if item.Outcome == "started" {
+					started++
+				} else {
+					skipped++
+				}
+			}
+			if len(report.Results) == 0 {
+				return "No idle full-balance profile needs a weekly start."
+			}
+			return fmt.Sprintf("Weekly windows started for %d profile(s); %d skipped.", started, skipped)
+		}
+	}
 	switch action {
 	case '1', 'W', '0', '8', '3', 'X', moveMonitorHere, startLegacy, stopLegacy, linkLegacy, unlinkLegacy:
 		return d.changeService(action, autoStart)

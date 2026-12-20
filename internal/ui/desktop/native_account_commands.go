@@ -23,6 +23,12 @@ func (a accountRequest) arguments() []string {
 	if a.provider != "codex" && a.provider != "antigravity" {
 		return nil
 	}
+	if a.kind == "start-weekly" {
+		if a.provider != "codex" {
+			return nil
+		}
+		return []string{"usage", "codex", "--start-weekly", "--json"}
+	}
 	add := a.kind == "login" || a.kind == "import"
 	if add {
 		if !validName.MatchString(a.name) || a.id != "" {
@@ -115,6 +121,8 @@ func (a accountRequest) failure(err error) string {
 		return "Check that the Codex home has a file-based login that hasn’t already been imported."
 	case a.kind == "switch" || a.kind == "next":
 		return "The profile may no longer be ready. Refresh and check usage before switching."
+	case a.kind == "start-weekly":
+		return "Could not start weekly windows. Check the Codex installation and try again."
 	case a.kind == "check":
 		return "Could not check usage. Check the provider connection and try again."
 	case a.kind == "rename":
@@ -153,6 +161,8 @@ func (ui *nativeUI) submitAccount(a accountRequest) {
 	}
 	if a.kind == "import" {
 		ui.busy = "Importing profile…"
+	} else if a.kind == "start-weekly" {
+		ui.busy = "Starting weekly windows…"
 	}
 	ui.err = ""
 	go func() {
@@ -161,6 +171,11 @@ func (ui *nativeUI) submitAccount(a accountRequest) {
 		raw, err := run(ctx, args)
 		if err != nil {
 			update.err = errors.New(a.failure(err))
+		} else if a.kind == "start-weekly" {
+			// The weekly action returns a report rather than an account object.
+			// A successful command is enough to close the confirmation dialog,
+			// and the dashboard read below supplies the refreshed account state.
+			update.saved = true
 		} else {
 			var result struct {
 				Account struct{ ID, Provider string } `json:"account"`
@@ -213,6 +228,8 @@ func (ui *nativeUI) finishAccount(update dashboardUpdate) {
 				ui.accounts.notice = "Profile imported"
 			case "remove":
 				ui.accounts.notice = "Profile removed"
+			case "start-weekly":
+				ui.accounts.notice = "Weekly windows started"
 			}
 			ui.accounts.noticeUntil = time.Now().Add(4 * time.Second)
 		}

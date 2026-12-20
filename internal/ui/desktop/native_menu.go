@@ -71,10 +71,14 @@ func (ui *nativeUI) accountOverlay(gtx layout.Context) {
 func (ui *nativeUI) menuView(gtx layout.Context) layout.Dimensions {
 	m := ui.accounts.menu
 	var children []layout.FlexChild
+	selectionShown := false
 	for i, item := range m.items {
-		if i == 2 {
+		// The weekly-window action is global. Keep it with sign-in and import,
+		// then introduce the selected-profile section before its first action.
+		if m.selection != "" && i >= 2 && item.kind != "start-weekly" && !selectionShown {
 			children = append(children, layout.Rigid(ui.menuSeparator))
 			children = append(children, layout.Rigid(padded(10, 6, ui.strong(m.selection, 12, ui.blue))))
+			selectionShown = true
 		}
 		if item.kind == "remove" {
 			children = append(children, layout.Rigid(ui.menuSeparator))

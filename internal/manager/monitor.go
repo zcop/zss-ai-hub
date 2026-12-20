@@ -19,6 +19,17 @@ func (m *Manager) MonitorRefresh(ctx context.Context) (bool, error) {
 	if err != nil {
 		return ran, err
 	}
+	if _, supported := m.provider.(provider.WeeklyWindowStarter); supported {
+		features, err := m.Features(ctx)
+		if err != nil {
+			return ran, err
+		}
+		if features.WeeklyStart {
+			if _, err := m.StartWeeklyWindows(ctx); err != nil {
+				return ran, err
+			}
+		}
+	}
 	if m.pendingWorkerSelection.Swap(false) {
 		features, err := m.Features(ctx)
 		if err != nil {

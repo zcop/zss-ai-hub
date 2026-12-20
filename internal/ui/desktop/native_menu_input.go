@@ -34,6 +34,7 @@ func (ui *nativeUI) accountChoices() *accountMenu {
 	}
 	add("login", "Sign in", "N", ui.icons.add, "")
 	add("import", "Import profile", "I", ui.icons.folder, "")
+	add("start-weekly", "Start weekly windows", "P", ui.icons.usage, "")
 	if p := ui.selectedAccount(); p != nil {
 		m.selection = nativeTitle(p.Provider) + "   /   " + p.Name
 		relogin, activate, next, remove, hold := "", "", "", "", ""
@@ -140,7 +141,12 @@ func (ui *nativeUI) menuInput(gtx layout.Context, m *accountMenu) {
 			continue
 		}
 		if item.click.Clicked(gtx) {
-			ui.openAccount(item.kind)
+			if item.kind == "start-weekly" {
+				ui.accounts.menu = nil
+				ui.openAccount(item.kind)
+			} else {
+				ui.openAccount(item.kind)
+			}
 			return
 		}
 		if item.click.Hovered() {
@@ -165,7 +171,12 @@ func (ui *nativeUI) menuInput(gtx layout.Context, m *accountMenu) {
 			continue
 		}
 		if i == m.index && enter || accountShortcut(gtx, item.shortcut) {
-			ui.openAccount(item.kind)
+			if item.kind == "start-weekly" {
+				ui.accounts.menu = nil
+				ui.openAccount(item.kind)
+			} else {
+				ui.openAccount(item.kind)
+			}
 			return
 		}
 	}

@@ -7,7 +7,7 @@ import (
 	"zss.local/zai/internal/manager"
 )
 
-var featureNames = [...]string{"dashboard", "auto-refresh", "log-watch", "proxy", "auto-start"}
+var featureNames = [...]string{"dashboard", "auto-refresh", "log-watch", "proxy", "weekly-start", "auto-start"}
 
 type featureDraft struct {
 	original, values [len(featureNames)]bool
@@ -19,7 +19,7 @@ func (d *dashboard) editFeatures() {
 		d.message = "Feature settings unavailable."
 		return
 	}
-	draft := &featureDraft{original: [len(featureNames)]bool{f.Dashboard, f.AutoRefresh, f.LogWatch, f.Proxy, d.autoStart}}
+	draft := &featureDraft{original: [len(featureNames)]bool{f.Dashboard, f.AutoRefresh, f.LogWatch, f.Proxy, f.WeeklyStart, d.autoStart}}
 	draft.values = draft.original
 	d.panel = panel{kind: menuFeatures, features: draft}
 }
@@ -74,6 +74,9 @@ func (d *dashboard) featureView() string {
 	span := min(d.cols-1, 76)
 	var lines []string
 	for i, name := range featureNames {
+		if name == "weekly-start" {
+			name += "  (ping full 5h profiles)"
+		}
 		if name == "auto-start" {
 			name += "  (HTTPS relay + monitor)"
 		}

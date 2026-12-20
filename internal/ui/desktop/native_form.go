@@ -37,6 +37,8 @@ func (d *profileDialog) title() string {
 		return "Clear holds and errors"
 	case "remove":
 		return "Remove profile"
+	case "start-weekly":
+		return "Start weekly windows"
 	}
 	return "Accounts"
 }
@@ -86,6 +88,8 @@ func (d *profileDialog) explanation() string {
 		return "Clear the manager’s holds and failed-check count. Provider usage limits still apply."
 	case "remove":
 		return "Remove this profile from the list and free its proxy seat. ZAI keeps the saved login for recovery."
+	case "start-weekly":
+		return "ZAI sends one small isolated Codex ping to each eligible profile with a full five-hour balance and no weekly reset. This consumes a small amount of quota."
 	}
 	return ""
 }

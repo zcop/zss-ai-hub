@@ -29,6 +29,8 @@ const (
 	panelModels
 )
 
+const startWeekly byte = 0xe2
+
 type panel struct {
 	provider       string
 	kind           byte

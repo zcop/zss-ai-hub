@@ -75,6 +75,13 @@ type Usage interface {
 	CheckUsage(ctx context.Context, raw []byte) (UsageResult, error)
 }
 
+// WeeklyWindowStarter performs the one provider request needed to start an
+// otherwise idle usage window. It is deliberately separate from CheckUsage,
+// because a quota read cannot start a provider's weekly period.
+type WeeklyWindowStarter interface {
+	StartWeeklyWindow(ctx context.Context, home string, raw []byte) error
+}
+
 // HomeUsage runs a native client against its own profile. The manager
 // verifies the identity again after the client may have renewed a token.
 type HomeUsage interface {

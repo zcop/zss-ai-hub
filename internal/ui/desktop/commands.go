@@ -64,6 +64,11 @@ func (a action) arguments() []string {
 	switch a.Action {
 	case "snapshot":
 		return []string{"accounts", "--dashboard"}
+	case "start-weekly":
+		if a.Provider != "codex" {
+			return nil
+		}
+		return []string{"usage", "codex", "--start-weekly", "--json"}
 	case "history":
 		return []string{"switch", a.Provider, "--history"}
 	case "start", "stop":

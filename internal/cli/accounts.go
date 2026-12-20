@@ -25,6 +25,17 @@ func (c codexCommands) accountCommand(ctx context.Context, command string, args 
 		len(args) == 2 && args[1] == "--app-server") {
 		return c.selectedUsageCommand(ctx, args, out, jsonOutput)
 	}
+	if command == "usage" && len(args) > 0 && args[0] == "--start-weekly" {
+		if len(args) != 1 {
+			return errors.New("usage: zai usage codex --start-weekly [--json]")
+		}
+		m, err := c.openManager()
+		if err != nil {
+			return err
+		}
+		defer m.Close()
+		return startWeeklyWindows(ctx, m, out, jsonOutput)
+	}
 	if command == "switch" && len(args) > 0 && args[0] == "--home" {
 		return c.workingHomeCommand(ctx, args[1:], out, jsonOutput)
 	}

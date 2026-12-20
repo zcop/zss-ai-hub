@@ -69,6 +69,13 @@ func (ui *nativeUI) openAccount(kind string) {
 	d := &profileDialog{kind: kind, initialFocus: true}
 	d.name.SingleLine, d.name.Submit = true, true
 	d.path.SingleLine, d.path.Submit = true, true
+	if kind == "start-weekly" {
+		// This is a global Codex action. Keep it in the same confirmation
+		// surface as other account operations without binding it to a row.
+		d.provider = "codex"
+		ui.accounts.dialog = d
+		return
+	}
 	if !d.adding() {
 		p := ui.selectedAccount()
 		if p == nil {

@@ -170,6 +170,8 @@ func (d *dashboard) menuRow(entry item, width int, selected bool) string {
 		key := string(entry.key)
 		if entry.key == keyRefill {
 			key = "Ctrl+R"
+		} else if entry.key == startWeekly {
+			key = "P"
 		}
 		prefix = " " + key + "  "
 	}

@@ -197,6 +197,8 @@ func (d *dashboard) action(key byte) operation {
 	case '?':
 		d.panel = panel{kind: panelPreview}
 		return nil
+	case startWeekly:
+		return d.confirmWeeklyStart()
 	case '2':
 		return d.serviceMenuAction('2')
 	case 'h', 'H':
@@ -325,6 +327,11 @@ func (d *dashboard) action(key byte) operation {
 			return d.activate(p.ID, p.Name, false)
 		}
 	}
+	return nil
+}
+
+func (d *dashboard) confirmWeeklyStart() operation {
+	d.panel = panel{kind: panelConfirm, action: startWeekly}
 	return nil
 }
 
