@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Z AI Hub</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/dashboard.css" />
+    <link rel="stylesheet" href="/profiles.css" />
+    <link rel="stylesheet" href="/quota.css" />
+    <link rel="stylesheet" href="/dialogs.css" />
+    <link rel="stylesheet" href="/narrow.css" />
+    <script defer src="/views.js"></script>
+    <script defer src="/dashboard.js"></script>
+    <script defer src="/profiles.js"></script>
+    <script defer src="/dialogs.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="/mark.svg" width="29" height="29" alt="" />Z AI Hub</div>
+      <nav aria-label="Management">
+        <button data-action="accounts" aria-current="page"><i data-icon="users"></i>Accounts</button>
+        <button data-action="history"><i data-icon="history"></i>History</button>
+        <button data-action="policy"><i data-icon="settings"></i>Switching</button>
+        <button data-action="services"><i data-icon="activity"></i>Services</button>
+      </nav>
+      <div class="utilities">
+        <button id="services" data-action="services"></button>
+        <button id="theme" class="square" aria-label="Use light theme"><i data-icon="sun"></i></button>
+        <button
+          data-action="help"
+          class="square"
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+        >
+          <i data-icon="help"></i>
+        </button>
+      </div>
+    </header>
+    <main>
+      <div class="toolbar">
+        <div class="title">
+          <h1>Profiles</h1>
+          <span id="count"></span>
+        </div>
+        <div class="scope" role="group" aria-label="Filter by provider">
+          <button data-scope="all" aria-pressed="true">All</button>
+          <button data-scope="codex" aria-pressed="false"><i data-icon="codex"></i>Codex</button>
+          <button data-scope="antigravity" aria-pressed="false">
+            <i data-icon="agy"></i>Antigravity
+          </button>
+        </div>
+        <div class="tools">
+          <label class="search"
+            ><i data-icon="search"></i
+            ><input
+              type="search"
+              id="filter"
+              placeholder="Find profile"
+              aria-label="Find profile"
+              autocomplete="off"
+            /><kbd>/</kbd></label
+          >
+          <button
+            class="outline square"
+            data-action="reload"
+            title="Reload saved profiles"
+            aria-label="Reload saved profiles"
+          >
+            <i data-icon="refresh"></i>
+          </button>
+          <button class="primary" data-action="add"><i data-icon="plus"></i>Add profile</button>
+        </div>
+      </div>
+      <div id="stale" role="alert" hidden></div>
+      <div id="catalog">
+        <section id="summary" aria-label="Provider status"></section>
+        <div id="scroll">
+          <table aria-label="Provider accounts">
+            <thead>
+              <tr id="columns"></tr>
+            </thead>
+            <tbody id="list"></tbody>
+          </table>
+          <div id="empty" role="status">Opening the local catalog…</div>
+        </div>
+        <section id="content" aria-label="Selected profile" hidden></section>
+      </div>
+    </main>
+    <footer>
+      <div id="notice" role="status"></div>
+      <div id="shortcuts">
+        <kbd>↑</kbd><kbd>↓</kbd> Select <kbd>.</kbd> Details <kbd>U</kbd> Check usage <kbd>R</kbd> Switch
+        next
+      </div>
+      <div id="updated"></div>
+    </footer>
+    <dialog aria-labelledby="dialog-title">
+      <div class="dialog-head">
+        <h2 id="dialog-title"></h2>
+        <button class="square" data-action="cancel" aria-label="Close"><i data-icon="close"></i></button>
+      </div>
+      <div id="body"></div>
+      <p id="failure" role="alert"></p>
+    </dialog>
+  </body>
+</html>

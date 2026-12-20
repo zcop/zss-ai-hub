@@ -1,0 +1,158 @@
+package tui
+
+import (
+	"context"
+	"errors"
+
+	"zss.local/zai/internal/manager"
+)
+
+type loginStep byte
+
+const (
+	reloginChoice loginStep = iota
+	addProviderChoice
+	addHistoryChoice
+	addName
+	addChoice
+)
+
+// Pin the identity, even if another manager renames the selected account
+// while the user decides how to sign in.
+type loginDialog struct {
+	id, name, provider string
+	shared             bool
+	step               loginStep
+	choice             int
+	method             byte
+	importOnly         bool
+	hint               string
+}
+
+func (d *dashboard) loginKey(key byte) {
+	if d.login == nil {
+		p, ok := d.selected()
+		switch {
+		case !ok:
+			d.message = "Select a profile first."
+		case p.Provider != "" && p.Provider != "codex" && p.Provider != agyID:
+			d.message = "Re-login unavailable for this provider."
+		case p.AuthMode == "apikey":
+			d.message = "Re-login requires a saved ChatGPT account."
+		default:
+			d.login = &loginDialog{id: p.ID, name: p.Name, provider: p.Provider}
+		}
+		return
+	}
+	r := d.login
+	if key == 27 || r.step != addName && (key == 'q' || key == 'Q') {
+		switch {
+		case r.importOnly:
+			d.message = "Import canceled."
+		case r.step == reloginChoice:
+			d.message = "Re-login canceled."
+		default:
+			d.message = "Add profile canceled."
+		}
+		d.login = nil
+		return
+	}
+	if r.step == addProviderChoice || r.step == addHistoryChoice {
+		r.choose(key)
+		return
+	}
+	if r.step == addName {
+		d.nameKey(key)
+		return
+	}
+	switch key {
+	case keyLeft, keyRight, '\t', keyBackTab:
+		r.choice = 1 - r.choice
+	case '\r', '\n', ' ':
+		if r.provider == agyID {
+			r.method = "BP"[r.choice]
+		} else {
+			r.method = "BD"[r.choice]
+		}
+	case 'b', 'B':
+		r.method = 'B'
+	case 'd', 'D':
+		if r.provider != agyID {
+			r.method = 'D'
+		}
+	case 'p', 'P':
+		if r.provider == agyID {
+			r.method = 'P'
+		}
+	}
+}
+
+func (d *dashboard) loginView() string {
+	r := d.login
+	if r.step == addName {
+		return d.addNameView()
+	}
+	const hint = "Tab select   Enter confirm   Esc cancel"
+	if r.step == addProviderChoice {
+		return d.dialog("Sign in / Select provider", []string{"Choose the provider for the new profile."}, []string{"OpenAI Codex", "Google Antigravity"}, r.choice, hint)
+	}
+	if r.step == addHistoryChoice {
+		return d.dialog("AGY / Conversation history", []string{"Shared gives this profile read and write access to all native AGY conversations."}, []string{"Private", "Shared"}, r.choice, hint)
+	}
+	title := "Sign in to " + r.name
+	if r.provider == agyID {
+		body := []string{"Over SSH, choose Paste code and follow the AGY prompt."}
+		if r.step == reloginChoice {
+			title = "Re-login to " + r.name
+			body = append([]string{"Use the same Google account."}, body...)
+		}
+		return d.dialog("AGY / "+title, body, []string{"Browser", "Paste code"}, r.choice, hint)
+	}
+	var body []string
+	if r.step == reloginChoice {
+		title = "Re-login to " + r.name
+		body = append(body, "Use the same ChatGPT user and workspace.")
+	}
+	body = append(body, "Browser sign-in lets you paste the callback URL over SSH.")
+	return d.dialog(title, body, []string{"Browser", "Device code"}, r.choice, "Tab select   Enter confirm   Esc cancel")
+}
+
+func (d *dashboard) loginMouse(event mouseEvent) operation {
+	switch hit := d.dialogHit(event); hit {
+	case -2:
+		d.loginKey(27)
+	case 0, 1:
+		if d.login.step != addName {
+			d.login.choice = hit
+			d.loginKey('\r')
+		}
+	}
+	return nil
+}
+
+func (d *dashboard) runLogin(ctx context.Context, m *manager.Manager, terminal manager.Terminal) string {
+	r := d.login
+	if r.provider == agyID {
+		return d.runAGYLogin(ctx, m, terminal)
+	}
+	if r.step == addChoice {
+		return d.addProfile(ctx, m, terminal)
+	}
+	err := m.ReloginByID(ctx, r.id, r.method == 'D', terminal)
+	switch {
+	case err == nil:
+		return "Re-login complete. Press U for a fresh usage check."
+	case errors.Is(err, manager.ErrRenewedRestartFailed):
+		return "Login saved. Codex daemon restart failed. Use zai status codex."
+	case errors.Is(err, context.Canceled):
+		return "Re-login canceled."
+	case errors.Is(err, manager.ErrRenewalBlocked):
+		return "Cannot pause Codex. Finish turns and check zai status codex."
+	case errors.Is(err, manager.ErrProfileBusy):
+		return "Profile busy. Wait for the current check to finish."
+	case errors.Is(err, manager.ErrProfileUnavailable):
+		return "The selected profile is no longer available."
+	default:
+		return "Re-login failed. Verify the saved account and workspace."
+	}
+}

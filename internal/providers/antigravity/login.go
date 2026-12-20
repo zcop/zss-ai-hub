@@ -1,0 +1,53 @@
+package antigravity
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"zss.local/zai/internal/manager/provider"
+)
+
+var ErrMissingCLI = errors.New("cannot find the Antigravity CLI")
+
+var _ provider.SignIn = Adapter{}
+
+// Login gives the native CLI exclusive use of the caller's terminal. Only
+// the validated login files leave this disposable home. Browser callbacks,
+// authorization codes and provider output never enter dashboard state.
+func (a Adapter) Login(ctx context.Context, home string, noBrowser bool, t provider.Terminal) error {
+	binary, err := exec.LookPath("agy")
+	if err != nil || !filepath.IsAbs(binary) {
+		return ErrMissingCLI
+	}
+	if err = protectHome(home); err != nil {
+		return err
+	}
+	scratch, err := os.MkdirTemp(home, ".login-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	args := []string{"login"}
+	if noBrowser {
+		args = append(args, "--no-browser")
+	}
+	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd.Dir = scratch
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = t.In, t.Out, t.Err
+	cmd.Env = privateEnvironment(scratch)
+	for _, key := range []string{"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR"} {
+		if value := os.Getenv(key); value != "" {
+			cmd.Env = append(cmd.Env, key+"="+value)
+		}
+	}
+	if err = cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.New("Antigravity sign-in did not complete")
+	}
+	return a.StageWorkerHome(ctx, home, filepath.Join(scratch, ".gemini"))
+}

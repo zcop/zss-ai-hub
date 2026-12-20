@@ -1,0 +1,140 @@
+#services {
+  gap: 16px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+  padding: 0 10px;
+  margin-right: 5px;
+}
+#services:empty {
+  display: none;
+}
+#services .state > span {
+  color: var(--muted);
+}
+#services b {
+  color: var(--ink);
+  font-weight: 600;
+}
+#services .bad b {
+  color: var(--red);
+}
+.activity-count {
+  font-size: 12px;
+  border-left: 1px solid var(--edge);
+  padding-left: 14px;
+}
+#stale {
+  color: var(--orange);
+  padding: 0 0 10px;
+  font-size: 13px;
+}
+#summary:empty {
+  display: none;
+}
+#summary {
+  background: var(--surface);
+  padding: 3px 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+.pool-status {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 11% minmax(238px, 1fr) 13% 13% minmax(0, 1.24fr);
+  gap: 12px;
+  min-height: 38px;
+}
+.pool-status + .pool-status {
+  border-top: 1px solid var(--rule);
+}
+.pool-name,
+.balance,
+.strategy,
+.last-switch {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+.pool-name {
+  color: var(--ink);
+  font-weight: 650;
+  font-size: 14px;
+}
+.pool-name .icon {
+  height: 19px;
+  width: 19px;
+}
+.rotation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 6px;
+}
+.rotation button {
+  display: block;
+  text-align: left;
+  font-size: 14px;
+  padding: 0 2px;
+  min-height: 28px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 0;
+}
+.rotation button:hover {
+  text-decoration: underline;
+}
+.rotation .arrow {
+  color: var(--subtle);
+  margin-right: 6px;
+}
+.current-name:not(.bad, .wait) {
+  color: var(--green);
+}
+.next-name:not(.bad, .wait) {
+  color: var(--ink);
+}
+.balance,
+.strategy {
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.balance .bad {
+  font-weight: 600;
+  min-height: 18px;
+  padding: 0;
+  border: 0;
+  font-size: inherit;
+}
+.balance .bad:hover {
+  text-decoration: underline;
+}
+.last-switch {
+  border-left: 1px solid var(--line);
+  padding-left: 16px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.last-switch .icon {
+  color: var(--subtle);
+  width: 15px;
+}
+.switch-path,
+.switch-reason {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.switch-path {
+  color: var(--ink);
+}
+.switch-reason {
+  margin-left: auto;
+  flex-shrink: 0;
+  max-width: 44%;
+}
+.last-switch time {
+  color: var(--subtle);
+}

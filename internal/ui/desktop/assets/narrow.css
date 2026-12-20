@@ -1,0 +1,584 @@
+@media (max-width: 1230px) {
+  header {
+    gap: 15px;
+  }
+  nav button {
+    font-size: 13px;
+    padding: 0 8px;
+  }
+  #services {
+    gap: 10px;
+    padding: 0 4px;
+  }
+  .activity-count {
+    padding-left: 9px;
+  }
+  .pool-status {
+    grid-template-columns: 112px minmax(232px, 1.1fr) 116px 122px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .last-switch {
+    padding-left: 10px;
+  }
+  .last-switch time span {
+    display: none;
+  }
+  th,
+  td {
+    padding: 0 4px;
+  }
+  .tabs {
+    gap: 8px;
+  }
+  .inspector {
+    gap: 14px;
+    padding: 0 12px;
+  }
+  .times,
+  .times small {
+    font-size: 12px;
+  }
+}
+@media (max-width: 1100px) {
+  .activity-count {
+    display: none;
+  }
+  .toolbar {
+    gap: 12px;
+  }
+  .scope button {
+    padding: 0 8px;
+  }
+  .pool-status {
+    grid-template-columns: 108px minmax(220px, 1.1fr) 84px 115px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .pool-status,
+  .pool-status button {
+    font-size: 12px;
+  }
+  .last-switch {
+    gap: 5px;
+  }
+  #summary {
+    padding: 2px 11px;
+  }
+  th:first-child,
+  td:first-child {
+    padding-left: 11px;
+  }
+  th:last-child {
+    width: 36px;
+  }
+  th.col-provider {
+    width: 40px;
+  }
+  th.col-provider button,
+  .provider {
+    font-size: 0;
+    gap: 0;
+  }
+  th.col-provider .icon {
+    position: static;
+    opacity: 1;
+  }
+  td:nth-child(2),
+  th.col-provider {
+    text-align: center;
+  }
+  th.col-label {
+    width: 13.5%;
+  }
+  th.col-rank {
+    width: 8%;
+  }
+  th.col-short,
+  th.col-weekly {
+    width: 9.5%;
+  }
+  th.col-checked {
+    width: 8%;
+  }
+  th.col-reset {
+    width: 15%;
+  }
+  th.col-credits {
+    width: 6.5%;
+  }
+  th.col-plan {
+    width: 8%;
+  }
+  .select {
+    gap: 5px;
+  }
+  dl > div {
+    padding: 0 4%;
+  }
+}
+@media (max-width: 950px) {
+  nav button {
+    padding: 0 6px;
+  }
+  header {
+    gap: 9px;
+  }
+  .brand {
+    font-size: 16px;
+    gap: 6px;
+  }
+  .brand img {
+    width: 24px;
+    height: 24px;
+  }
+  nav .icon,
+  .scope .icon {
+    display: none;
+  }
+  #services {
+    margin: 0;
+  }
+  #services .state {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .toolbar {
+    padding: 9px 0;
+  }
+  .pool-status {
+    grid-template-columns: 98px minmax(210px, 1fr) 76px 90px minmax(0, 0.85fr);
+    gap: 6px;
+  }
+  .pool-name {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .pool-name .icon {
+    width: 15px;
+  }
+  .rotation {
+    column-gap: 3px;
+  }
+  .rotation .arrow {
+    margin-right: 0;
+  }
+  .switch-path {
+    display: none;
+  }
+  .switch-reason {
+    margin-left: auto;
+    max-width: none;
+    flex-shrink: 1;
+  }
+  th.col-plan,
+  td.plan {
+    display: none;
+  }
+  th.col-label {
+    width: 14%;
+  }
+  th.col-reset {
+    width: 17.5%;
+  }
+  th.col-credits {
+    width: 7%;
+  }
+  th.col-checked {
+    width: 9%;
+  }
+  th.col-rank {
+    width: 9%;
+  }
+  th.col-short,
+  th.col-weekly {
+    width: 10%;
+  }
+  td .meter {
+    gap: 2px;
+  }
+  th button span {
+    display: none;
+  }
+  th .icon {
+    right: -9px;
+    width: 11px;
+  }
+  .tabs {
+    gap: 5px;
+  }
+  .tabs .icon {
+    display: none;
+  }
+  .buttons {
+    gap: 5px;
+  }
+  .inspector .buttons button {
+    padding: 0 8px;
+  }
+  .identity {
+    max-width: 20%;
+    gap: 6px;
+  }
+  .information {
+    padding: 12px;
+  }
+}
+@media (max-width: 840px) {
+  .brand {
+    font-size: 0;
+  }
+  th.col-credits,
+  td.credits {
+    display: none;
+  }
+  th.col-label {
+    width: 16%;
+  }
+  th.col-reset {
+    width: 18%;
+  }
+  th.col-short,
+  th.col-weekly {
+    width: 10.5%;
+  }
+  .toolbar .title h1 {
+    font-size: 19px;
+  }
+  .tabs button {
+    font-size: 12px;
+  }
+}
+@media (max-width: 760px) {
+  :root {
+    --gutter: 10px;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 100dvh;
+  }
+  main {
+    flex: 1;
+  }
+  header {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 0;
+    padding-top: 4px;
+  }
+  .brand {
+    font-size: 16px;
+  }
+  nav {
+    order: 3;
+    height: 36px;
+    width: 100%;
+    justify-content: space-between;
+  }
+  nav .icon {
+    display: block;
+  }
+  nav button {
+    gap: 5px;
+    padding: 0 7px;
+  }
+  .toolbar {
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .title {
+    display: none;
+  }
+  .tools {
+    gap: 6px;
+  }
+  .search input {
+    width: 84px;
+  }
+  .tools button.primary {
+    padding: 0 7px;
+  }
+  #shortcuts {
+    display: none;
+  }
+  #summary {
+    padding: 0 10px;
+  }
+  .pool-status {
+    grid-template-columns: 102px minmax(0, 1fr) 105px;
+    gap: 0 6px;
+    padding: 4px 0;
+  }
+  .balance {
+    justify-self: end;
+  }
+  .strategy {
+    font-size: 11px;
+  }
+  .last-switch {
+    grid-column: 2/4;
+    border: 0;
+    padding: 0;
+    font-size: 11px;
+  }
+  .switch-path {
+    display: inline;
+  }
+  .switch-reason {
+    margin-left: auto;
+  }
+  #catalog {
+    flex: auto;
+  }
+  #scroll {
+    max-height: 50dvh;
+    min-height: 165px;
+    scroll-padding-top: 0;
+  }
+  #content {
+    max-height: none;
+  }
+  .inspector {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    padding: 6px 10px 0;
+  }
+  .tabs {
+    order: 3;
+    width: 100%;
+    height: 34px;
+    gap: 12px;
+  }
+  .tabs .icon {
+    display: inline;
+  }
+  .identity {
+    max-width: 34%;
+  }
+  .inspector .buttons button {
+    font-size: 12px;
+  }
+  dl,
+  dl:has(> div:nth-child(10)) {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto;
+    grid-auto-flow: row;
+    gap: 12px;
+  }
+  dl > div,
+  dl > div:nth-child(n) {
+    padding: 0;
+    border: 0;
+    display: block;
+  }
+  .pool-list > div {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .pool-list > div + div {
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  table,
+  tbody {
+    display: block;
+  }
+  thead {
+    display: none;
+  }
+  tbody tr {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr) 28px;
+    align-items: center;
+    padding: 4px 9px 7px;
+    gap: 2px 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  tr[aria-selected="true"] {
+    box-shadow: inset 3px 0 var(--green);
+  }
+  td,
+  td:first-child,
+  tr[aria-selected="true"] td:first-child {
+    padding: 0;
+    min-width: 0;
+    height: auto;
+    border: 0;
+    box-shadow: none;
+  }
+  td:first-child {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  td:nth-child(2) {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  td:nth-child(3) {
+    grid-row: 1;
+    grid-column: 3;
+    justify-self: end;
+  }
+  td:nth-child(4) {
+    grid-row: 2;
+    grid-column: 1/3;
+  }
+  td.checked {
+    grid-row: 2;
+    grid-column: 3/5;
+    justify-self: end;
+  }
+  td.checked:before {
+    content: "Checked ";
+    color: var(--subtle);
+  }
+  td.short-left {
+    grid-column: 1/3;
+  }
+  td.weekly-left {
+    grid-column: 3/5;
+  }
+  td.cached,
+  td.reset {
+    grid-column: 1/5;
+  }
+  td:last-child {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  td .meter {
+    max-width: none;
+    gap: 6px;
+  }
+  td .meter:before {
+    content: "5h";
+    font-size: 11px;
+  }
+  td .meter.weekly:before {
+    content: "Week";
+  }
+  .times span:before {
+    content: "Reset ";
+    color: var(--subtle);
+  }
+  #empty {
+    padding: 18px 10px;
+    min-height: 180px;
+  }
+}
+@media (max-width: 565px) {
+  :root {
+    --gutter: 8px;
+  }
+  nav button {
+    padding: 0 3px;
+    font-size: 12px;
+  }
+  nav .icon,
+  label.search kbd,
+  .inspector .buttons .outline .icon,
+  .inspector .buttons .primary .icon {
+    display: none;
+  }
+  .brand {
+    font-size: 0;
+  }
+  #services {
+    gap: 8px;
+  }
+  .utilities .square {
+    width: 27px;
+  }
+  .scope,
+  .tools {
+    width: 100%;
+  }
+  .scope button,
+  label.search {
+    flex: 1;
+  }
+  .search input {
+    width: 100%;
+  }
+  .pool-status {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  }
+  .pool-name {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .strategy {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+  }
+  .rotation,
+  .last-switch {
+    grid-column: 1/3;
+  }
+  .balance {
+    grid-row: 3;
+    grid-column: 1;
+    justify-self: start;
+    font-size: 11px;
+    gap: 4px;
+  }
+  .last-switch {
+    grid-column: 2;
+    padding-left: 3px;
+    justify-content: end;
+  }
+  .switch-path {
+    display: none;
+  }
+  .switch-reason {
+    margin-left: 0;
+  }
+  .inspector .buttons {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .identity {
+    max-width: 100%;
+  }
+  .inspector .buttons .square {
+    margin-right: auto;
+  }
+  .tabs {
+    gap: 6px;
+  }
+  .tabs button {
+    gap: 2px;
+    padding: 0 1px;
+  }
+  footer {
+    font-size: 11px;
+    gap: 4px;
+  }
+  dialog {
+    padding: 15px;
+  }
+  .threshold-fields {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 400px) {
+  #services {
+    position: absolute;
+    top: 39px;
+    left: var(--gutter);
+    right: var(--gutter);
+    gap: 18px;
+  }
+  nav {
+    margin-top: 34px;
+  }
+  .brand {
+    font-size: 15px;
+  }
+}
+@media (max-height: 490px) and (min-width: 761px) {
+  body {
+    height: 490px;
+  }
+}
