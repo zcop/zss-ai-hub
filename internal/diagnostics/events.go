@@ -19,7 +19,9 @@ import (
 	"zss.local/zai/internal/manager"
 )
 
-const Version = "0.0.1"
+// Version defaults to the local build version. Release builds set it from
+// the Git tag with the Go linker's -X flag.
+var Version = "0.0.1"
 
 // classify is shared by the writer and the reader. Never pass through a
 // command name from argv or a stored event without matching this list.
