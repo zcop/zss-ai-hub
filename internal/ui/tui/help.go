@@ -63,7 +63,7 @@ var helpSections = []helpSection{
 		{"B", "Pause or resume rules"},
 		{"1", "Review failover presets"},
 		{"O", "Cycle daemon policy"},
-		{"Z", "Edit advanced routing"},
+		{"Z", "Edit error failover and routing"},
 		{"Ctrl+L", "View switch history"},
 		{"Ctrl+O", "Clear manager hold only"},
 	}},

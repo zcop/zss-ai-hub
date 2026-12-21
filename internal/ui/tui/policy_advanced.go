@@ -159,9 +159,9 @@ func (d *dashboard) policyPrompt() string {
 	if e.hint != "" {
 		prompt = e.hint
 	}
-	title := "Advanced policy"
+	title := "Error failover and routing"
 	if e.action == editAdvancedPolicy {
-		title = "Advanced routing"
+		title = "Error failover and routing"
 	}
 	return d.prompt(title, prompt, e.entry)
 }
@@ -184,9 +184,9 @@ func (d *dashboard) advancedPolicyView(width, rows int) string {
 	if p.ProxyFallback == manager.ProxyFallbackDirect {
 		fallback = "direct"
 	}
-	title := "Advanced switch policy"
+	title := "Error failover and routing"
 	if p.QuotaPaused {
-		title = "Advanced policy / Quota rules paused"
+		title = "Error failover and routing / Quota rules paused"
 	}
 	const poolLabel = "P    Pick pools   L type   "
 	poolLine := poolLabel + middle(pools, width-len(poolLabel))
@@ -206,7 +206,7 @@ func (d *dashboard) advancedPolicyView(width, rows int) string {
 		review = clipped(compactReview, width-len(compactDaemon)-2) + "  " + compactDaemon
 	} else {
 		lines = append(lines,
-			"F    Switch after failures "+failures,
+			"F    Switch after failed checks "+failures,
 			"A    Switch on bad login   "+auth,
 			"K    Proxy fallback        "+fallback,
 			poolLine,

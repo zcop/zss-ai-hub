@@ -67,7 +67,7 @@ var menus = map[byte][]item{
 		{'B', "Quota policy", "Pause or resume quota rules without losing them."},
 		{'1', "Failover presets...", "Review Manual, Balanced or Aggressive settings."},
 		{'O', "Daemon policy", "Cycle graceful, restart and ignore policies."},
-		{'Z', "Advanced routing...", "Set review quota, failed checks and fallback."},
+		{'Z', "Error failover and routing...", "Set failed checks before switching, review quota and fallback."},
 		{'?', "Preview next switch", "Evaluate failover without switching."},
 		backToSettings,
 	},
