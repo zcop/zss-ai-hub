@@ -29,6 +29,14 @@ jobs:
         with:
           go-version: '1.25.x'
           cache-dependency-path: go.sum
+      - name: Install Linux desktop dependencies
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libegl1-mesa-dev libwayland-dev libwayland-egl1-mesa \
+            libx11-dev libx11-xcb-dev libxcursor-dev libxfixes-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev
       - name: Verify dependencies
         run: |
           go mod download

@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && (!linux || !cgo)
 
 package desktop
 
@@ -19,8 +19,8 @@ import (
 	"time"
 )
 
-// Non-Windows keeps the existing browser preview until its native window is
-// implemented with the same Go UI package. Windows uses native.go.
+// This fallback is used on unsupported desktop targets and Linux builds made
+// with CGO disabled. Linux amd64 distribution builds use native_linux.go.
 func runDesktop(ctx context.Context, cli string) error {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
