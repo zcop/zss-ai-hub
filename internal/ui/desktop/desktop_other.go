@@ -1,4 +1,4 @@
-//go:build !windows && (!linux || !cgo)
+//go:build !windows && (!cgo || (!linux && !darwin))
 
 package desktop
 
@@ -19,8 +19,8 @@ import (
 	"time"
 )
 
-// This fallback is used on unsupported desktop targets and Linux builds made
-// with CGO disabled. Linux amd64 distribution builds use native_linux.go.
+// This fallback is used on unsupported desktop targets and Linux or macOS
+// builds made with CGO disabled. Native CGO builds use the platform Gio UI.
 func runDesktop(ctx context.Context, cli string) error {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
