@@ -20,7 +20,7 @@ const help = `Z AI Hub by ZSS
 
 Usage: zai [command]
 
-  zai                                   Open the dashboard in a Linux or macOS terminal
+  zai                                   Open the dashboard in a Linux, macOS, or Windows terminal
 
   --version                             Show the ZAI version
   init [--json]                         Initialize the catalog and first-run shell integration
