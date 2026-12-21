@@ -64,3 +64,22 @@ func (m *Manager) CheckProxy(ctx context.Context, name string) (ProxyEndpoint, e
 	endpoint.RetryAt = nil
 	return endpoint, nil
 }
+
+// CheckProxies checks every saved endpoint without sending a provider
+// request. Individual reachability failures are returned in the endpoint
+// status so a dashboard can report the complete result in one pass.
+func (m *Manager) CheckProxies(ctx context.Context) ([]ProxyEndpoint, error) {
+	endpoints, err := m.ProxyEndpoints(ctx)
+	if err != nil {
+		return nil, err
+	}
+	checked := make([]ProxyEndpoint, 0, len(endpoints))
+	for _, endpoint := range endpoints {
+		result, checkErr := m.CheckProxy(ctx, endpoint.Name)
+		if checkErr != nil && !errors.Is(checkErr, proxy.ErrProxyUnavailable) {
+			return nil, checkErr
+		}
+		checked = append(checked, result)
+	}
+	return checked, nil
+}

@@ -5,12 +5,12 @@ import "fmt"
 func (d *dashboard) proxyProfilesView(span int) string {
 	v := d.panel.proxies
 	width := span - 4
-	title := "Profile routing"
+	title := "Proxy manager / Routes"
 	summary := "New profiles  " + v.defaultMode
 	if v.message != "" {
 		summary = v.message
 	}
-	lines := []string{clipped(summary, width)}
+	lines := []string{d.proxyTabs(proxyTabRoutes, width), clipped(summary, width)}
 	if len(v.profiles) == 0 {
 		lines = append(lines, "No profiles. Set a default for new ones.")
 	} else {
@@ -40,7 +40,7 @@ func (d *dashboard) proxyProfilesView(span int) string {
 		}
 		title += fmt.Sprintf("  %d/%d", v.profile+1, len(v.profiles))
 	}
-	for _, note := range []string{"* active    ! disabled    R reload", "Each profile keeps its own proxy requirement.", "Availability reflects saved state only.", "Shift+K on the dashboard checks live usage."} {
+	for _, note := range []string{"* active    ! disabled    R reload", "Each profile keeps its own proxy requirement.", "Availability uses the latest proxy check.", "Use tab 3 or C to run a first-hop check."} {
 		if len(lines) < d.height-4 {
 			lines = append(lines, d.paint(note, "2"))
 		}

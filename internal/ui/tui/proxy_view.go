@@ -22,7 +22,7 @@ func proxyFieldHint(field proxyField) string {
 
 func (d *dashboard) proxyView(width int) string {
 	v := d.panel.proxies
-	span := min(100, width)
+	span := min(120, width-1)
 	inner := span - 4
 	if v.preview != nil {
 		return d.proxyReviewView(span)
@@ -37,10 +37,15 @@ func (d *dashboard) proxyView(width int) string {
 		return d.proxyRouteView(span)
 	case v.failover != "":
 		return d.proxyFailoverView(span)
-	case v.showProfiles:
+	case v.showProfiles || v.tab == proxyTabRoutes:
+		v.showProfiles = true
 		return d.proxyProfilesView(span)
+	case v.tab == proxyTabHealth:
+		return d.proxyHealthView(span)
+	case v.tab == proxyTabPolicy:
+		return d.proxyPolicyView(span)
 	}
-	title := titles[panelProxies]
+	title := titles[panelProxies] + " / " + proxyTabName(v.tab)
 	if len(v.profiles) > 0 {
 		title += " / " + v.profiles[v.profile].Profile
 	}
@@ -61,7 +66,7 @@ func (d *dashboard) proxyView(width int) string {
 	if v.message != "" {
 		summary = v.message
 	}
-	lines := []string{clipped(summary, inner)}
+	lines := []string{d.proxyTabs(proxyTabOverview, inner), clipped(summary, inner)}
 	if len(v.endpoints) == 0 {
 		if !d.busy && v.message == "" {
 			lines = append(lines, "No outbound proxies configured.")

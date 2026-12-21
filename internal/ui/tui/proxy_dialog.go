@@ -13,6 +13,7 @@ type proxyDialog struct {
 	endpoints      []manager.ProxyEndpoint
 	profiles       []manager.ProxyProfile
 	defaultMode    string
+	tab            proxyTab
 	index, profile int
 	editor         *proxyEndpointEditor
 	routing        *proxyRouting
@@ -32,6 +33,7 @@ type proxyDialog struct {
 type proxyRequest struct {
 	target   *proxyDialog
 	overview *manager.ProxyOverview
+	policy   *manager.SwitchPolicy
 	preview  *manager.ProxyImport
 	saved    bool
 }
@@ -41,7 +43,7 @@ func (d *dashboard) openProxies() operation {
 		return nil
 	}
 	p, _ := d.selected()
-	d.panel = panel{kind: panelProxies, id: p.ID, proxies: &proxyDialog{}}
+	d.panel = panel{kind: panelProxies, id: p.ID, proxies: &proxyDialog{tab: proxyTabOverview}}
 	return d.loadProxies(nil)
 }
 
@@ -83,6 +85,9 @@ func (d *dashboard) updateProxies(change proxyChange) operation {
 			return "Cannot read proxies. Press R to retry."
 		}
 		request.overview = &overview
+		if policy, policyErr := m.Policy(); policyErr == nil {
+			request.policy = &policy
+		}
 		return message
 	}
 }
@@ -181,6 +186,9 @@ func (d *dashboard) finishProxy(message string) {
 		v.clearForm()
 		v.editor, v.routing, v.failover = nil, nil, ""
 	}
+	if request.policy != nil {
+		d.policy = request.policy
+	}
 	v.message = message
 	switch {
 	case request.preview != nil:
@@ -206,6 +214,26 @@ func (v *proxyDialog) clearForm() {
 func (d *dashboard) proxyKey(key byte) operation {
 	v := d.panel.proxies
 	if !d.busy {
+		if v.editor == nil && v.routing == nil && v.failover == "" && v.preview == nil && v.form == nil {
+			if tab, ok := proxyTabKey(key); ok {
+				v.tab, v.showProfiles = tab, false
+				v.resetPage()
+				return nil
+			}
+			if v.tab == proxyTabHealth {
+				return d.proxyHealthKey(key)
+			}
+			if v.tab == proxyTabPolicy {
+				return d.proxyPolicyKey(key)
+			}
+			if v.tab == proxyTabRoutes {
+				if key == 27 || key == 'q' || key == 'Q' {
+					d.panel = panel{}
+					return nil
+				}
+				v.showProfiles = true
+			}
+		}
 		switch {
 		case v.editor != nil:
 			return d.proxyEndpointKey(key)
