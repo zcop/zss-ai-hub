@@ -65,20 +65,35 @@ func (s *worker) rejection(ctx context.Context, w http.ResponseWriter, session *
 		w.Header().Set("Retry-After", retry.Format(http.TimeFormat))
 	}
 	// Upstream errors can contain login identifiers, prompts or credentials.
-	message := "The selected workspace rejected the request. Check profile health in ZAI."
-	if quota {
-		message = "Quota exhausted. No automatic retry is available. Check standby profiles with //zai list or wait for reset."
-	} else if limit.Reason == manager.LimitOverloaded {
-		message = "The model is overloaded. Wait before retrying."
-	} else if limit.Reason == manager.LimitThrottled {
-		message = "The workspace is rate limited. Wait before retrying."
-	} else if code == http.StatusTooManyRequests {
-		message = "HTTP 429. Check usage in ZAI before retrying."
-	} else if code == http.StatusUnauthorized {
-		message = "The workspace rejected this login. Check the profile in ZAI or use Re-login."
-	}
+	// Keep those details out of the client response while distinguishing a
+	// provider gateway timeout from an account rejection.
+	message := rejectionMessage(code, quota, limit)
 	reject(w, code, message)
 	return manager.RelayGrant{}, false
+}
+
+func rejectionMessage(code int, quota bool, limit manager.RelayLimitEvidence) string {
+	if quota {
+		return "Quota exhausted. No automatic retry is available. Check standby profiles with //zai list or wait for reset."
+	}
+	if limit.Reason == manager.LimitOverloaded {
+		return "The model is overloaded. Wait before retrying."
+	}
+	if limit.Reason == manager.LimitThrottled {
+		return "The workspace is rate limited. Wait before retrying."
+	}
+	switch {
+	case code == http.StatusTooManyRequests:
+		return "HTTP 429. Check usage in ZAI before retrying."
+	case code == http.StatusUnauthorized:
+		return "The workspace rejected this login. Check the profile in ZAI or use Re-login."
+	case code == http.StatusGatewayTimeout:
+		return "The upstream model service timed out (HTTP 504). Retry the request. Check profile health in ZAI if it persists."
+	case code >= 500 && code <= 599:
+		return "The upstream model service is unavailable (HTTP " + strconv.Itoa(code) + "). Retry the request. Check profile health in ZAI if it persists."
+	default:
+		return "The selected workspace rejected the request. Check profile health in ZAI."
+	}
 }
 
 func (s *worker) quotaDecision(ctx context.Context, session *commandSession, binding manager.RelayBinding, attempt upstreamAttempt, retry *time.Time, limit manager.RelayLimitEvidence) (manager.RelayGrant, bool) {
