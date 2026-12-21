@@ -30,5 +30,5 @@ func pickImportPath(_ uintptr, folder bool) (string, error) {
 }
 
 func appleScriptQuote(value string) string {
-	return `"` + strings.ReplaceAll(value, `"`, `\\"`) + `"`
+	return `"` + strings.ReplaceAll(value, `"`, `\"`) + `"`
 }

@@ -2,10 +2,13 @@
 # Build one distribution on a Linux runner. The desktop locates its CLI
 # beside itself, so keep the two executables together in every archive.
 set -euo pipefail
-# Gio's native Linux window requires the X11/Wayland C bindings. Keep the
-# cross-compiled targets reproducible with CGO disabled until matching target
-# libraries are provided by the runner.
+# Gio's native Linux and macOS windows require C bindings. Linux amd64 uses
+# the libraries installed by the workflow. Darwin packages are built on a
+# macOS runner with Apple's SDK. Cross-compiling Darwin from Linux keeps the
+# browser fallback and remains useful for a non-native emergency artifact.
 if [[ ${GOOS:-} == linux && ${GOARCH:-} == amd64 ]]; then
+    export CGO_ENABLED=1
+elif [[ ${GOOS:-} == darwin && $(uname -s) == Darwin ]]; then
     export CGO_ENABLED=1
 else
     export CGO_ENABLED=0
