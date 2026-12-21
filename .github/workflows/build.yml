@@ -56,12 +56,16 @@ jobs:
 
   build-macos:
     name: Build darwin / ${{ matrix.goarch }}
-    runs-on: macos-14
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        goarch: [amd64, arm64]
+        include:
+          - goarch: amd64
+            runner: macos-15-intel
+          - goarch: arm64
+            runner: macos-15
     steps:
       - uses: actions/checkout@3d3c42e0305ba805825da76410c181273ba90b1 # v7.0.1
         with:
