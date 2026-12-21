@@ -204,8 +204,15 @@ func (m *Manager) relayGrant(ctx context.Context, retry *relayRetry) (RelayGrant
 			if retry != nil || attempt != 0 {
 				return empty, errors.New("relay login requires re-authentication")
 			}
-			if _, err = m.CheckUsageByID(ctx, r.ID); err != nil {
-				return empty, err
+			checked, checkErr := m.CheckUsageByID(ctx, r.ID)
+			if checkErr != nil {
+				if r.Live != nil && r.Live.HTTPStatus == 401 {
+					return m.failoverRelayAuth(ctx, binding, time.Now().UTC())
+				}
+				return empty, checkErr
+			}
+			if checked.Health == "auth_required" || checked.Health == "refresh_failed" || checked.Live != nil && checked.Live.HTTPStatus == 401 {
+				return m.failoverRelayAuth(ctx, binding, time.Now().UTC())
 			}
 			continue
 		}

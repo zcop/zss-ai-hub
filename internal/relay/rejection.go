@@ -38,9 +38,17 @@ func (s *worker) rejection(ctx context.Context, w http.ResponseWriter, session *
 		next, err := s.backend.RetryRelayAuth(renewal, grant, attempt.started)
 		stop()
 		cancel()
-		if err == nil && next.ProfileID == grant.ProfileID && next.WorkspaceID == grant.WorkspaceID &&
+		if err == nil && next.ProfileID != "" && next.WorkspaceID != "" &&
 			next.AccessToken != "" && next.AccessToken != grant.AccessToken && ctx.Err() == nil && session.attached.Err() == nil {
-			return next, true
+			// Same-profile renewal must preserve the workspace binding. A
+			// manager-authorized failover may return a different profile and
+			// workspace after renewal fails, which is still safe because the
+			// request body is rebuilt with the replacement credential.
+			sameWorkspace := next.ProfileID == grant.ProfileID && next.WorkspaceID == grant.WorkspaceID
+			profileFailover := next.ProfileID != grant.ProfileID
+			if sameWorkspace || profileFailover {
+				return next, true
+			}
 		}
 	}
 	quota := false
