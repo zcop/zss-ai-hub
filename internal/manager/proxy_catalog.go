@@ -32,16 +32,18 @@ func (ProxyConfig) String() string   { return "[private proxy configuration]" }
 func (ProxyConfig) GoString() string { return "[private proxy configuration]" }
 
 type ProxyEndpoint struct {
-	Name           string `json:"name"`
-	URL            string `json:"url"`
-	IP             string `json:"ip"`
-	Pool           string `json:"pool"`
-	Seats          int    `json:"seats"`
-	MaxConcurrent  int    `json:"max_concurrent"`
-	Members        int    `json:"members"`
-	Enabled        bool   `json:"enabled"`
-	Available      bool   `json:"available"`
-	HasCredentials bool   `json:"has_credentials"`
+	Name           string     `json:"name"`
+	URL            string     `json:"url"`
+	IP             string     `json:"ip"`
+	Pool           string     `json:"pool"`
+	Seats          int        `json:"seats"`
+	MaxConcurrent  int        `json:"max_concurrent"`
+	Members        int        `json:"members"`
+	Enabled        bool       `json:"enabled"`
+	Available      bool       `json:"available"`
+	Status         string     `json:"status"`
+	RetryAt        *time.Time `json:"retry_at,omitempty"`
+	HasCredentials bool       `json:"has_credentials"`
 	// Changes made after a dashboard review must invalidate the edit,
 	// including removing and adding a different proxy with the same name.
 	id          string
@@ -75,6 +77,15 @@ func scanProxyEndpoint(row proxyRowScanner, now int64) (ProxyEndpoint, error) {
 	err := row.Scan(&endpoint.id, &endpoint.revision, &endpoint.Name, &endpoint.URL, &endpoint.IP, &endpoint.Pool, &endpoint.Seats, &endpoint.MaxConcurrent,
 		&endpoint.Enabled, &retryAt, &endpoint.HasCredentials, &endpoint.Members, &endpoint.memberQueue)
 	endpoint.Available = endpoint.Enabled && retryAt <= now
+	if !endpoint.Enabled {
+		endpoint.Status = "disabled"
+	} else if retryAt > now {
+		endpoint.Status = "cooldown"
+		t := time.UnixMilli(retryAt).UTC()
+		endpoint.RetryAt = &t
+	} else {
+		endpoint.Status = "ready"
+	}
 	return endpoint, err
 }
 
@@ -204,6 +215,7 @@ func (m *Manager) ChangeProxyPolicy(ctx context.Context, expected ProxyEndpoint,
 	// The retry delay can change without an edit. Check the seat holders
 	// themselves, since one member can replace another with no count change.
 	expected.Available = current.Available
+	expected.Status, expected.RetryAt = current.Status, current.RetryAt
 	if current != expected {
 		return ErrProxyConflict
 	}

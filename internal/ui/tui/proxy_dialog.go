@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"zss.local/zai/internal/manager"
+	"zss.local/zai/internal/proxy"
 )
 
 type proxyDialog struct {
@@ -107,6 +108,25 @@ func proxySaveError(err error) string {
 func (d *dashboard) saveProxyEndpoint(expected manager.ProxyEndpoint, pool string, seats, concurrent int, enabled bool) operation {
 	return d.updateProxies(func(ctx context.Context, m *manager.Manager) (string, error) {
 		return "Proxy settings saved.", m.ChangeProxyPolicy(ctx, expected, pool, seats, concurrent, enabled)
+	})
+}
+
+func (d *dashboard) checkProxy() operation {
+	v := d.panel.proxies
+	if len(v.endpoints) == 0 {
+		v.message = "Add a proxy first."
+		return nil
+	}
+	name := v.endpoints[v.index].Name
+	return d.updateProxies(func(ctx context.Context, m *manager.Manager) (string, error) {
+		_, err := m.CheckProxy(ctx, name)
+		if errors.Is(err, proxy.ErrProxyUnavailable) {
+			return "Proxy " + name + " is unreachable.", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		return "Proxy " + name + " is ready.", nil
 	})
 }
 
@@ -256,6 +276,8 @@ func (d *dashboard) proxyKey(key byte) operation {
 		v.chooseRoute(true)
 	case 'f', 'F':
 		d.openProxyFailover()
+	case 'c', 'C':
+		return d.checkProxy()
 	case 'q', 'Q':
 		return d.proxyKey(27)
 	case 'r', 'R':
@@ -274,7 +296,7 @@ func (d *dashboard) proxyKey(key byte) operation {
 	return nil
 }
 
-const proxyActions = "AIVEPDF"
+const proxyActions = "AIVEPDFC"
 
 func (v *proxyDialog) resetPage() {
 	v.message, v.rendered, v.button = "", false, 0

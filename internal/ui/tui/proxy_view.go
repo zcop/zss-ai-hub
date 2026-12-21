@@ -54,6 +54,9 @@ func (d *dashboard) proxyView(width int) string {
 	}
 	if d.policy != nil && d.policy.ProxyFailover != "" {
 		summary += "  Failover " + d.policy.ProxyFailover
+		if d.policy.ProxyFallback != "" {
+			summary += "  Fallback " + d.policy.ProxyFallback
+		}
 	}
 	if v.message != "" {
 		summary = v.message
@@ -70,11 +73,9 @@ func (d *dashboard) proxyView(width int) string {
 		lines = append(lines, d.paint("  "+proxyTableRow(inner-2, "NAME", "ENDPOINT", "AUTH", "POOL", "SEATS", "CONCURRENT", "STATE"), "1;36"))
 		for i := start; i < start+room; i++ {
 			e := v.endpoints[i]
-			state := "Enabled"
-			if !e.Enabled {
-				state = "Off"
-			} else if !e.Available {
-				state = "Waiting"
+			state := strings.Title(e.Status)
+			if state == "" {
+				state = "Unknown"
 			}
 			seats := fmt.Sprintf("%d/%d", e.Members, e.Seats)
 			if e.Pool == "dynamic" {
@@ -101,12 +102,12 @@ func (d *dashboard) proxyView(width int) string {
 	if len(lines) < d.height-4 && inner >= 60 && len(v.endpoints) == 0 {
 		lines = append(lines, d.paint("Inspect a route with zai proxy status PROFILE", "2"))
 	}
-	buttons := []string{"A Add", "I File", "V Paste", "E Edit", "P Profiles", "D Default", "F Failover"}
+	buttons := []string{"A Add", "I File", "V Paste", "E Edit", "P Profiles", "D Default", "F Failover", "C Check"}
 	hint := "Up/Down select   Tab action   R reload   Esc close"
 	switch {
 	case inner < 72:
-		buttons = []string{"A", "I", "V", "E", "P", "D", "F"}
-		hint = "A Add I File V Paste E Edit P Map D New F Failover"
+		buttons = []string{"A", "I", "V", "E", "P", "D", "F", "C"}
+		hint = "F Failover  C Check  A/I/V add  E edit"
 	case inner < 87:
 		buttons[0], buttons[1], buttons[2] = "A", "I", "V"
 		hint = "A Add   I File   V Paste   Tab action   R reload   Esc close"

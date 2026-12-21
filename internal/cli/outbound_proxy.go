@@ -20,6 +20,7 @@ const outboundProxyHelp = `Configure outbound proxies for Codex profiles
 
 Usage:
   zai proxy [list] [--json]
+  zai proxy check NAME [--json]
   zai proxy status PROFILE [--json]
   zai proxy default [direct|auto-fill|dynamic] [--json]
   zai proxy set NAME --url URL --ip IP [--pool manual|auto-fill|dynamic] [--seats N] [--concurrent N|unlimited] [--credentials-stdin] [--json]
@@ -62,7 +63,7 @@ func outboundProxyCommand(ctx context.Context, args []string, terminal manager.T
 		if len(args) == 1 {
 			mode = args[0]
 		}
-	case "status", "enable", "disable", "remove":
+	case "check", "status", "enable", "disable", "remove":
 		if len(args) != 1 {
 			return errors.New("specify a profile for status or a proxy for enable, disable, or remove")
 		}
@@ -101,6 +102,17 @@ func outboundProxyCommand(ctx context.Context, args []string, terminal manager.T
 	defer m.Close()
 
 	switch action {
+	case "check":
+		endpoint, checkErr := m.CheckProxy(ctx, args[0])
+		if asJSON {
+			return errors.Join(checkErr, json.NewEncoder(terminal.Out).Encode(endpoint))
+		}
+		if endpoint.Name != "" {
+			if err := printOutboundProxy(terminal.Out, endpoint); err != nil {
+				return errors.Join(checkErr, err)
+			}
+		}
+		return checkErr
 	case "default":
 		mode, err := m.ProxyDefault(ctx, mode)
 		if err != nil {
@@ -140,8 +152,13 @@ func outboundProxyCommand(ctx context.Context, args []string, terminal manager.T
 			return json.NewEncoder(terminal.Out).Encode(assignment)
 		}
 		state := "available"
+		if assignment.Fallback && !assignment.Available {
+			state = "direct-fallback"
+		}
 		if !assignment.Available {
-			state = "unavailable"
+			if !assignment.Fallback {
+				state = "unavailable"
+			}
 		}
 		if assignment.Proxy == "" {
 			_, err = fmt.Fprintf(terminal.Out, "%s\t%s\t%s\n", assignment.Profile, assignment.Mode, state)
@@ -271,12 +288,9 @@ func writeOutboundProxyList(out io.Writer, asJSON bool, endpoints []manager.Prox
 }
 
 func printOutboundProxy(out io.Writer, endpoint manager.ProxyEndpoint) error {
-	state := "enabled"
-	switch {
-	case !endpoint.Enabled:
-		state = "disabled"
-	case !endpoint.Available:
-		state = "unavailable"
+	state := endpoint.Status
+	if state == "" {
+		state = "unknown"
 	}
 	concurrent := "Unlimited"
 	if endpoint.MaxConcurrent > 0 {

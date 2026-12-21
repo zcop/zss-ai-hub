@@ -42,8 +42,9 @@ func (Config) GoString() string { return "[private outbound proxy configuration]
 // Route scopes connection reuse to one profile and endpoint revision.
 // A nil Proxy explicitly selects the system route.
 type Route struct {
-	ProfileID string
-	Proxy     *Config
+	ProfileID      string
+	Proxy          *Config
+	DirectFallback bool
 }
 
 type endpoint struct {

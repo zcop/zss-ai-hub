@@ -112,6 +112,7 @@ Usage: zai [command]
                         [--threshold <percent>] [--review-threshold <percent>]
                         [--fallback strict-family|same-family-first|same-account-first]
                         [--proxy-failover strict|profile]
+                        [--proxy-fallback kill-switch|direct]
                         [--daemon-policy graceful|restart|ignore]
                         [--quota on|off] [--json]
                         [--failures <count>] [--invalid-auth on|off]
@@ -121,6 +122,8 @@ Usage: zai [command]
       With strict (default), a proxied profile needs a proxied standby.
       With profile, the standby uses its own route, which can be direct.
       Both settings enforce each profile's required proxy.
+      Proxy fallback kill-switch (default) blocks when a proxy is unavailable.
+      Proxy fallback direct explicitly permits a later request to use local networking.
   launch codex [profile] [-- <args>]    Use the active login or activate a named one
       On Linux and macOS, switch and launch use CODEX_HOME or ~/.codex.
       Switching changes auth.json while keeping sessions and settings.

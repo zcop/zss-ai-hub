@@ -35,6 +35,9 @@ func proxyRouteStatus(a manager.ProxyAssignment) string {
 	case a.Mode == "manual" && a.Proxy == "":
 		return "Unassigned"
 	case !a.Available:
+		if a.Fallback {
+			return "Direct fallback"
+		}
 		return "Unavailable"
 	case a.Mode == "dynamic":
 		return "Available"

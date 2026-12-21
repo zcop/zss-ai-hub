@@ -18,6 +18,11 @@ func proxyRequestFailed(err error) bool {
 		errors.Is(err, proxy.ErrInvalidConfig) || errors.Is(err, proxy.ErrInvalidRoute) || errors.Is(err, errProxyNativeOperation)
 }
 
+func (m *Manager) proxyFallbackAllowed(ctx context.Context, q rowQuerier) (bool, error) {
+	policy, err := m.readPolicy(q)
+	return err == nil && policy.ProxyFallback == ProxyFallbackDirect, err
+}
+
 func (m *Manager) allowNativeNetwork(ctx context.Context, q rowQuerier, id string) error {
 	required, err := m.requiredProxy(ctx, q, id)
 	if err == nil && required {
@@ -54,7 +59,7 @@ type profileTransport struct {
 }
 
 func (t profileTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if t.manager.outbound == nil || t.route.Proxy == nil {
+	if t.manager.outbound == nil || t.route.Proxy == nil && !t.route.DirectFallback {
 		closeProxyRequest(req)
 		return nil, proxy.ErrProxyUnavailable
 	}
@@ -167,3 +172,5 @@ func (g RelayGrant) OutboundProxyIdentity() (string, int64) {
 	}
 	return g.egress.Proxy.ID, g.egress.Proxy.Revision
 }
+
+func (g RelayGrant) OutboundProxyFallback() bool { return g.egress.DirectFallback }

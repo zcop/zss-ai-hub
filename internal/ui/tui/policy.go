@@ -234,6 +234,9 @@ func (e *policyEditor) save(ctx context.Context, m *manager.Manager) string {
 	if e.original.DaemonPolicy != e.draft.DaemonPolicy {
 		changes.DaemonPolicy = e.draft.DaemonPolicy
 	}
+	if e.original.ProxyFallback != e.draft.ProxyFallback {
+		changes.ProxyFallback = e.draft.ProxyFallback
+	}
 	if e.original.QuotaPaused != e.draft.QuotaPaused {
 		changes.QuotaPaused = &e.draft.QuotaPaused
 	}

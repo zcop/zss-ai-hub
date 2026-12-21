@@ -44,6 +44,10 @@ func (m *Manager) proxyRoute(ctx context.Context, q proxyRouteQuerier, profileID
 	if mode == "direct" {
 		return proxy.Route{ProfileID: profileID}, nil
 	}
+	fallback, err := m.proxyFallbackAllowed(ctx, q)
+	if err != nil {
+		return proxy.Route{}, err
+	}
 	query := `SELECT id,url,ip,username,password,max_concurrent,revision FROM outbound_proxies
 		WHERE enabled=1 AND retry_at<=?`
 	args := []any{time.Now().UnixMilli()}
@@ -70,6 +74,9 @@ func (m *Manager) proxyRoute(ctx context.Context, q proxyRouteQuerier, profileID
 		return proxy.Route{}, err
 	}
 	if len(endpoints) == 0 {
+		if fallback {
+			return proxy.Route{ProfileID: profileID, DirectFallback: true}, nil
+		}
 		return proxy.Route{}, proxy.ErrProxyUnavailable
 	}
 	selected := 0
@@ -127,6 +134,12 @@ func (m *Manager) proxyRouteCurrent(ctx context.Context, q rowQuerier, route pro
 			WHERE proxy.id=? AND proxy.revision=? AND proxy.enabled=1 AND proxy.retry_at<=?
 			AND ((a.mode='dynamic' AND proxy.pool='dynamic') OR a.proxy_id=proxy.id))`
 		args = append(args, route.Proxy.ID, route.Proxy.Revision, time.Now().UnixMilli())
+	} else if route.DirectFallback {
+		allowed, err := m.proxyFallbackAllowed(ctx, q)
+		if err != nil || !allowed {
+			return false, err
+		}
+		filter = "a.mode IS NOT NULL AND a.mode <> 'direct'"
 	}
 	err := q.QueryRowContext(ctx, `SELECT EXISTS(
 		SELECT 1 FROM profiles AS p LEFT JOIN profile_proxy_assignments AS a ON a.profile_id=p.id

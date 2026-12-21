@@ -78,6 +78,10 @@ func (m *Manager) ProxyOverview(ctx context.Context) (ProxyOverview, error) {
 		return ProxyOverview{}, err
 	}
 	now := time.Now().UnixMilli()
+	fallback, err := m.proxyFallbackAllowed(ctx, tx)
+	if err != nil {
+		return ProxyOverview{}, err
+	}
 	query := proxyProfilesQuery
 	args := []any{now, now, m.provider.ID()}
 	if version < 13 {
@@ -105,6 +109,7 @@ func (m *Manager) ProxyOverview(ctx context.Context) (ProxyOverview, error) {
 		if err := p.scan(rows); err != nil {
 			return ProxyOverview{}, err
 		}
+		p.Fallback = fallback && p.Mode != "direct"
 		result.Profiles = append(result.Profiles, p)
 	}
 	return result, rows.Err()

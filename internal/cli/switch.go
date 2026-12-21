@@ -102,6 +102,8 @@ func switchPolicy(ctx context.Context, m *manager.Manager, args []string, out io
 			options.FamilyFallback = value
 		case "--proxy-failover":
 			options.ProxyFailover = value
+		case "--proxy-fallback":
+			options.ProxyFallback = value
 		case "--daemon-policy":
 			options.DaemonPolicy = value
 		case "--threshold", "--review-threshold", "--pool-threshold":
@@ -178,7 +180,7 @@ func writePolicy(out io.Writer, p manager.SwitchPolicy) error {
 		_, err = fmt.Fprintf(out, "Codex 5h %g%%\tReview 5h %g%%\tFamily fallback %s\n", p.Threshold, p.AlternateThreshold, p.FamilyFallback)
 	}
 	if err == nil {
-		_, err = fmt.Fprintf(out, "Failure threshold %d (0 disables)\tInvalid auth %t\tProxy failover %s\n", p.FailureThreshold, p.InvalidAuth, p.ProxyFailover)
+		_, err = fmt.Fprintf(out, "Failure threshold %d (0 disables)\tInvalid auth %t\tProxy failover %s\tProxy fallback %s\n", p.FailureThreshold, p.InvalidAuth, p.ProxyFailover, p.ProxyFallback)
 	}
 	if err == nil && p.Pools != "" {
 		_, err = fmt.Fprintf(out, "Pools %s\tMatch %s\tThreshold %g%%\tMax age %ds\n", p.Pools, p.Match, p.PoolThreshold, p.MaxAgeSeconds)

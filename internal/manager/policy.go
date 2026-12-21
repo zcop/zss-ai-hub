@@ -14,6 +14,8 @@ import (
 const (
 	ProxyFailoverStrict  = "strict"
 	ProxyFailoverProfile = "profile"
+	ProxyFallbackKill    = "kill-switch"
+	ProxyFallbackDirect  = "direct"
 )
 
 // Automatic selection is opt-in. A running relay uses a new selection on
@@ -25,6 +27,7 @@ type SwitchPolicy struct {
 	AlternateThreshold float64 `json:"alternate_threshold_percent"`
 	FamilyFallback     string  `json:"family_fallback"`
 	ProxyFailover      string  `json:"proxy_failover"`
+	ProxyFallback      string  `json:"proxy_fallback"`
 	DaemonPolicy       string  `json:"daemon_policy"`
 	FailureThreshold   int     `json:"failure_threshold"`
 	InvalidAuth        bool    `json:"invalid_auth"`
@@ -43,6 +46,7 @@ type PolicyOptions struct {
 	AlternateThreshold *float64
 	FamilyFallback     string
 	ProxyFailover      string
+	ProxyFallback      string
 	DaemonPolicy       string
 	FailureThreshold   *int
 	InvalidAuth        *bool
@@ -75,6 +79,9 @@ func (p SwitchPolicy) validate() error {
 	}
 	if p.ProxyFailover != ProxyFailoverStrict && p.ProxyFailover != ProxyFailoverProfile {
 		return errors.New("proxy failover must be strict or profile")
+	}
+	if p.ProxyFallback != ProxyFallbackKill && p.ProxyFallback != ProxyFallbackDirect {
+		return errors.New("proxy fallback must be kill-switch or direct")
 	}
 	if err := ValidateDaemonPolicy(p.DaemonPolicy); err != nil {
 		return err
@@ -110,7 +117,8 @@ func DefaultSwitchPolicy() SwitchPolicy {
 	return SwitchPolicy{
 		Mode: "manual", Strategy: "flat", Threshold: 10, AlternateThreshold: 10,
 		FamilyFallback: "same-family-first", DaemonPolicy: DaemonGraceful, ProxyFailover: ProxyFailoverStrict,
-		Match: "any", PoolThreshold: 10, MaxAgeSeconds: 1800,
+		ProxyFallback: ProxyFallbackKill,
+		Match:         "any", PoolThreshold: 10, MaxAgeSeconds: 1800,
 	}
 }
 
@@ -172,6 +180,9 @@ func (m *Manager) UpdatePolicyOptions(ctx context.Context, options PolicyOptions
 	}
 	if options.ProxyFailover != "" {
 		p.ProxyFailover = options.ProxyFailover
+	}
+	if options.ProxyFallback != "" {
+		p.ProxyFallback = options.ProxyFallback
 	}
 	if options.DaemonPolicy != "" {
 		p.DaemonPolicy = options.DaemonPolicy

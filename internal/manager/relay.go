@@ -53,7 +53,13 @@ func (m *Manager) activateRelay(tx *sql.Tx, target *record, reason string) error
 	if ready, err := m.proxyReady(context.Background(), tx, target.ID); err != nil {
 		return err
 	} else if !ready {
-		return proxy.ErrProxyUnavailable
+		// A proxy-required profile remains blocked by the kill switch. When
+		// direct fallback is explicitly enabled, admission may continue and
+		// ProxyRoute will bind the relay turn to the system network instead.
+		fallback, fallbackErr := m.proxyFallbackAllowed(context.Background(), tx)
+		if fallbackErr != nil || !fallback {
+			return proxy.ErrProxyUnavailable
+		}
 	}
 	_, err := tx.Exec(`INSERT OR IGNORE INTO settings(key,value) VALUES (?,COALESCE((SELECT profile_id FROM active_profiles WHERE provider=?),''))`, m.provider.ID()+".before_relay", m.provider.ID())
 	if err != nil {

@@ -41,6 +41,12 @@ func (e *policyEditor) advancedKey(key byte) {
 	switch key {
 	case 'a', 'A':
 		e.draft.InvalidAuth = !e.draft.InvalidAuth
+	case 'k', 'K':
+		if e.draft.ProxyFallback == manager.ProxyFallbackDirect {
+			e.draft.ProxyFallback = manager.ProxyFallbackKill
+		} else {
+			e.draft.ProxyFallback = manager.ProxyFallbackDirect
+		}
 	case 'f', 'F':
 		e.field, e.entry = 'F', strconv.Itoa(e.draft.FailureThreshold)
 	case 'g', 'G':
@@ -174,6 +180,10 @@ func (d *dashboard) advancedPolicyView(width, rows int) string {
 	if p.FailureThreshold == 0 {
 		failures = "off"
 	}
+	fallback := "kill-switch"
+	if p.ProxyFallback == manager.ProxyFallbackDirect {
+		fallback = "direct"
+	}
 	title := "Advanced switch policy"
 	if p.QuotaPaused {
 		title = "Advanced policy / Quota rules paused"
@@ -198,6 +208,7 @@ func (d *dashboard) advancedPolicyView(width, rows int) string {
 		lines = append(lines,
 			"F    Switch after failures "+failures,
 			"A    Switch on bad login   "+auth,
+			"K    Proxy fallback        "+fallback,
 			poolLine,
 			"M    Trigger on low pools  "+p.Match,
 			fmt.Sprintf("T    Maximum pool age      %ds", p.MaxAgeSeconds),

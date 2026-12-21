@@ -42,6 +42,7 @@ type turnRoute struct {
 	profile, installation, workspace, origin, override string
 	proxyID                                            string
 	proxyRevision                                      int64
+	directFallback                                     bool
 }
 
 func routeForTurn(grant manager.RelayGrant) turnRoute {
@@ -49,7 +50,7 @@ func routeForTurn(grant manager.RelayGrant) turnRoute {
 	return turnRoute{
 		profile: grant.ProfileID, installation: grant.InstallationID,
 		workspace: grant.WorkspaceID, origin: grant.Origin, override: grant.Override,
-		proxyID: proxyID, proxyRevision: revision,
+		proxyID: proxyID, proxyRevision: revision, directFallback: grant.OutboundProxyFallback(),
 	}
 }
 

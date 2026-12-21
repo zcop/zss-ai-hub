@@ -12,6 +12,7 @@ type ProxyAssignment struct {
 	Mode      string `json:"mode"`
 	Proxy     string `json:"proxy,omitempty"`
 	Available bool   `json:"available"`
+	Fallback  bool   `json:"direct_fallback"`
 }
 
 var (
@@ -172,7 +173,15 @@ func (m *Manager) ProfileProxy(ctx context.Context, ref string) (ProxyAssignment
 	if configured, err := proxySchemaAvailable(ctx, tx); err != nil || !configured {
 		return ProxyAssignment{Profile: name, Mode: "direct", Available: true}, err
 	}
-	return readProxyAssignment(ctx, tx, id, name)
+	assignment, err := readProxyAssignment(ctx, tx, id, name)
+	if err != nil {
+		return ProxyAssignment{}, err
+	}
+	assignment.Fallback, err = m.proxyFallbackAllowed(ctx, tx)
+	if assignment.Mode == "direct" {
+		assignment.Fallback = false
+	}
+	return assignment, err
 }
 
 func (m *Manager) proxyProfile(q rowQuerier, ref string) (record, error) {
