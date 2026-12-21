@@ -17,6 +17,10 @@ const messages = {
   rename: "Rename failed. Check that the new name is available.",
   start: "Could not complete startup. Review the updated service status and automatic startup setting.",
   stop: "Service could not stop. Close attached clients and check the service status.",
+  "proxy-manager": "Could not read the proxy manager. Check the installed zai command.",
+  "proxy-check": "Proxy check failed. Reload the proxy manager and try again.",
+  "proxy-check-all": "Proxy checks failed. Reload the proxy manager and try again.",
+  "proxy-fallback": "Could not save the proxy fallback policy.",
 };
 async function api(action, fields = {}) {
   const login = action === "session";
@@ -240,10 +244,12 @@ document.addEventListener("keydown", (e) => {
     ".": "details",
     v: "pools",
     "!": "checks",
+    p: "proxy-manager",
     enter: "switch",
   }[e.key.toLowerCase()];
   if (!action || e.repeat) return;
   if (action === "help" || action === "policy") return request(action);
+  if (action === "proxy-manager") return request(action);
   if (!p) return;
   if (["details", "pools", "checks"].includes(action)) {
     section = action === "details" ? (section ? "" : "overview") : action;

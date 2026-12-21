@@ -29,6 +29,7 @@ type action struct {
 	Fallback        string
 	DaemonPolicy    string
 	Quota           string
+	ProxyFallback   string
 	IntervalSeconds int64
 }
 
@@ -64,6 +65,29 @@ func (a action) arguments() []string {
 	switch a.Action {
 	case "snapshot":
 		return []string{"accounts", "--dashboard"}
+	case "proxy-overview":
+		return []string{"proxy", "overview"}
+	case "proxy-check":
+		if !validName.MatchString(a.Name) {
+			return nil
+		}
+		return []string{"proxy", "check", a.Name}
+	case "proxy-check-all":
+		return []string{"proxy", "check-all"}
+	case "proxy-enable", "proxy-disable":
+		if !validName.MatchString(a.Name) {
+			return nil
+		}
+		verb := "enable"
+		if a.Action == "proxy-disable" {
+			verb = "disable"
+		}
+		return []string{"proxy", verb, a.Name}
+	case "proxy-fallback":
+		if a.ProxyFallback != "kill-switch" && a.ProxyFallback != "direct" {
+			return nil
+		}
+		return []string{"switch", "codex", "--policy", "--proxy-fallback", a.ProxyFallback}
 	case "start-weekly":
 		if a.Provider != "codex" {
 			return nil

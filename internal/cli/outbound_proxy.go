@@ -20,7 +20,9 @@ const outboundProxyHelp = `Configure outbound proxies for Codex profiles
 
 Usage:
   zai proxy [list] [--json]
+  zai proxy overview [--json]
   zai proxy check NAME [--json]
+  zai proxy check-all [--json]
   zai proxy status PROFILE [--json]
   zai proxy default [direct|auto-fill|dynamic] [--json]
   zai proxy set NAME --url URL --ip IP [--pool manual|auto-fill|dynamic] [--seats N] [--concurrent N|unlimited] [--credentials-stdin] [--json]
@@ -52,9 +54,9 @@ func outboundProxyCommand(ctx context.Context, args []string, terminal manager.T
 	var mode, name string
 	var err error
 	switch action {
-	case "list":
+	case "list", "overview":
 		if len(args) != 0 {
-			return errors.New("usage: zai proxy [list] [--json]")
+			return errors.New("usage: zai proxy [list|overview] [--json]")
 		}
 	case "default":
 		if len(args) > 1 {
@@ -62,6 +64,10 @@ func outboundProxyCommand(ctx context.Context, args []string, terminal manager.T
 		}
 		if len(args) == 1 {
 			mode = args[0]
+		}
+	case "check-all":
+		if len(args) != 0 {
+			return errors.New("usage: zai proxy check-all [--json]")
 		}
 	case "check", "status", "enable", "disable", "remove":
 		if len(args) != 1 {
@@ -102,6 +108,21 @@ func outboundProxyCommand(ctx context.Context, args []string, terminal manager.T
 	defer m.Close()
 
 	switch action {
+	case "overview":
+		overview, overviewErr := m.ProxyOverview(ctx)
+		if overviewErr != nil {
+			return overviewErr
+		}
+		policy, policyErr := m.Policy()
+		if policyErr != nil {
+			return policyErr
+		}
+		return json.NewEncoder(terminal.Out).Encode(struct {
+			Endpoints []manager.ProxyEndpoint `json:"endpoints"`
+			Profiles  []manager.ProxyProfile  `json:"profiles"`
+			Default   string                  `json:"default"`
+			Policy    manager.SwitchPolicy    `json:"policy"`
+		}{overview.Endpoints, overview.Profiles, overview.Default, policy})
 	case "check":
 		endpoint, checkErr := m.CheckProxy(ctx, args[0])
 		if asJSON {
@@ -110,6 +131,19 @@ func outboundProxyCommand(ctx context.Context, args []string, terminal manager.T
 		if endpoint.Name != "" {
 			if err := printOutboundProxy(terminal.Out, endpoint); err != nil {
 				return errors.Join(checkErr, err)
+			}
+		}
+		return checkErr
+	case "check-all":
+		endpoints, checkErr := m.CheckProxies(ctx)
+		if asJSON {
+			return errors.Join(checkErr, json.NewEncoder(terminal.Out).Encode(struct {
+				Proxies []manager.ProxyEndpoint `json:"proxies"`
+			}{endpoints}))
+		}
+		for _, endpoint := range endpoints {
+			if err := printOutboundProxy(terminal.Out, endpoint); err != nil {
+				return err
 			}
 		}
 		return checkErr

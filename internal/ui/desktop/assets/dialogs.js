@@ -61,6 +61,35 @@ function openServices() {
  }</p>`,
   );
 }
+let proxyData;
+async function openProxyManager() {
+  proxyData = await api("proxy-overview");
+  renderProxyManager();
+}
+function proxyStatusTone(status) {
+  return status === "ready" ? "good" : status === "cooldown" ? "wait" : status === "disabled" ? "muted" : "bad";
+}
+function renderProxyManager() {
+  if (!proxyData) return;
+  const endpoints = proxyData.endpoints || [];
+  const profiles = proxyData.profiles || [];
+  const policy = proxyData.policy || {};
+  const fallback = policy.proxy_fallback || "kill-switch";
+  const endpointRows = endpoints.map((p) => `<tr><td><strong>${esc(p.name)}</strong><small>${esc(p.url)}</small></td><td>${esc(p.pool)}</td><td>${p.members}/${p.seats}</td><td><span class="state ${proxyStatusTone(p.status)}"><i></i>${esc(p.status || "unknown")}</span></td><td><button class="subtle" data-action="proxy-${p.enabled ? "disable" : "enable"}" data-name="${esc(p.name)}">${p.enabled ? "Disable" : "Enable"}</button></td></tr>`).join("");
+  const routeRows = profiles.map((p) => `<tr><td><strong>${esc(p.profile)}</strong></td><td>${esc(p.mode)}</td><td>${esc(p.proxy || "Direct")}</td><td>${p.direct_fallback ? "Direct fallback" : p.available ? "Assigned" : "Unavailable"}</td></tr>`).join("");
+  show("Proxy Manager", `<div class="proxy-tabs" role="tablist"><button type="button" data-proxy-tab="0" class="active">Overview</button><button type="button" data-proxy-tab="1">Routes</button><button type="button" data-proxy-tab="2">Health</button><button type="button" data-proxy-tab="3">Policy</button></div>
+    <section class="proxy-pane" data-proxy-pane="0"><div class="proxy-summary"><strong>${endpoints.length}</strong><span>saved endpoints</span><strong>${endpoints.filter((p) => p.status === "ready").length}</strong><span>ready</span><strong>${esc(proxyData.default || "direct")}</strong><span>new profile route</span></div><table class="proxy-table"><thead><tr><th>Endpoint</th><th>Pool</th><th>Seats</th><th>Status</th><th></th></tr></thead><tbody>${endpointRows || '<tr><td colspan="5">No outbound proxies configured.</td></tr>'}</tbody></table></section>
+    <section class="proxy-pane" data-proxy-pane="1" hidden><table class="proxy-table"><thead><tr><th>Profile</th><th>Route</th><th>Proxy</th><th>Status</th></tr></thead><tbody>${routeRows || '<tr><td colspan="4">No profile routes configured.</td></tr>'}</tbody></table></section>
+    <section class="proxy-pane" data-proxy-pane="2" hidden><p>Checks test the configured proxy first hop. They do not send an OpenAI request.</p><div class="proxy-checks">${endpoints.map((p) => `<div class="switchline"><div><h3>${esc(p.name)}</h3><small>${esc(p.status || "unknown")}${p.retry_at ? " · retry " + esc(date(p.retry_at)) : ""}</small></div><button class="outline" data-action="proxy-check" data-name="${esc(p.name)}">Check</button></div>`).join("") || "<p>No outbound proxies configured.</p>"}</div></section>
+    <section class="proxy-pane" data-proxy-pane="3" hidden><div class="switchline"><div><h3>Proxy failover</h3><small>${esc(policy.proxy_failover || "strict")}</small></div></div><div class="switchline"><div><h3>Unavailable proxy fallback</h3><small>${fallback === "direct" ? "Direct networking is allowed after proxy failure." : "Requests are blocked when the assigned proxy is unavailable."}</small></div><button class="outline" data-action="proxy-fallback">${fallback === "direct" ? "Use kill-switch" : "Allow direct fallback"}</button></div></section>
+    <div class="buttons"><button type="button" data-action="proxy-check-all" class="outline">Check all</button><button type="button" data-action="proxy-manager" class="outline">Refresh</button><button type="button" data-action="cancel">Close</button></div>`);
+  document.querySelectorAll("[data-proxy-tab]").forEach((button) => {
+    button.onclick = () => {
+      document.querySelectorAll("[data-proxy-tab]").forEach((item) => item.classList.toggle("active", item === button));
+      document.querySelectorAll("[data-proxy-pane]").forEach((pane) => (pane.hidden = pane.dataset.proxyPane !== button.dataset.proxyTab));
+    };
+  });
+}
 function editPolicy() {
   const p = policy();
   if (!p) return notice("Install matching versions of zai and zai-desktop.");
@@ -202,6 +231,34 @@ function editInterval(p) {
 function request(action, el) {
   const p = current();
   switch (action) {
+    case "proxy-manager":
+      return work(openProxyManager);
+    case "proxy-check":
+      return work(async () => {
+        await api("proxy-check", { name: el.dataset.name });
+        proxyData = await api("proxy-overview");
+        renderProxyManager();
+      });
+    case "proxy-check-all":
+      return work(async () => {
+        await api("proxy-check-all");
+        proxyData = await api("proxy-overview");
+        renderProxyManager();
+      });
+    case "proxy-enable":
+    case "proxy-disable":
+      return work(async () => {
+        await api(action, { name: el.dataset.name });
+        proxyData = await api("proxy-overview");
+        renderProxyManager();
+      });
+    case "proxy-fallback":
+      return work(async () => {
+        const fallback = proxyData?.policy?.proxy_fallback === "direct" ? "kill-switch" : "direct";
+        await api("proxy-fallback", { proxyFallback: fallback });
+        proxyData = await api("proxy-overview");
+        renderProxyManager();
+      });
     case "cancel":
       dialog.close();
       return;

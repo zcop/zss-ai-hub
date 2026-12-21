@@ -17,6 +17,44 @@ type nativeWindowSnapshot struct {
 	RelayRequests   int             `json:"relay_requests"`
 }
 
+type nativeProxySnapshot struct {
+	Endpoints []nativeProxyEndpoint `json:"endpoints"`
+	Profiles  []nativeProxyProfile  `json:"profiles"`
+	Default   string                `json:"default"`
+	Policy    nativeProxyPolicy     `json:"policy"`
+}
+
+type nativeProxyEndpoint struct {
+	Name           string     `json:"name"`
+	URL            string     `json:"url"`
+	IP             string     `json:"ip"`
+	Pool           string     `json:"pool"`
+	Seats          int        `json:"seats"`
+	MaxConcurrent  int        `json:"max_concurrent"`
+	Members        int        `json:"members"`
+	Enabled        bool       `json:"enabled"`
+	Available      bool       `json:"available"`
+	Status         string     `json:"status"`
+	RetryAt        *time.Time `json:"retry_at"`
+	HasCredentials bool       `json:"has_credentials"`
+}
+
+type nativeProxyProfile struct {
+	ID             string `json:"id"`
+	Profile        string `json:"profile"`
+	Mode           string `json:"mode"`
+	Proxy          string `json:"proxy"`
+	Available      bool   `json:"available"`
+	DirectFallback bool   `json:"direct_fallback"`
+	Active         bool   `json:"active"`
+	Enabled        bool   `json:"enabled"`
+}
+
+type nativeProxyPolicy struct {
+	ProxyFailover string `json:"proxy_failover"`
+	ProxyFallback string `json:"proxy_fallback"`
+}
+
 type nativeAccount struct {
 	ID            string       `json:"id"`
 	Name          string       `json:"name"`

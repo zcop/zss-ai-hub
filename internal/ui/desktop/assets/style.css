@@ -353,3 +353,58 @@ footer {
 #shortcuts kbd:nth-child(n + 3) {
   margin-left: 12px;
 }
+.proxy-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+.proxy-tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 9px 12px;
+}
+.proxy-tabs button.active {
+  color: var(--green);
+  border-bottom-color: var(--green);
+}
+.proxy-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 10px 0 16px;
+  color: var(--muted);
+}
+.proxy-summary strong {
+  color: var(--ink);
+  font-size: 1.2rem;
+  margin-left: 10px;
+}
+.proxy-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0 16px;
+}
+.proxy-table th,
+.proxy-table td {
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  padding: 9px 8px;
+}
+.proxy-table th {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.proxy-table td small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.proxy-pane > p {
+  color: var(--muted);
+  line-height: 1.5;
+}

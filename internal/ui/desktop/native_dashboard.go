@@ -28,6 +28,20 @@ func (ui *nativeUI) readDashboard() (nativeWindowSnapshot, error) {
 	return data, nil
 }
 
+func (ui *nativeUI) readProxyManager() (nativeProxySnapshot, error) {
+	var data nativeProxySnapshot
+	ctx, cancel := context.WithTimeout(ui.ctx, 12*time.Second)
+	defer cancel()
+	raw, err := ui.run(ctx, []string{"proxy", "overview"})
+	if err != nil {
+		return data, err
+	}
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return data, errors.New("invalid proxy manager response")
+	}
+	return data, nil
+}
+
 type nativeUI struct {
 	nativeStyle
 	ctx                  context.Context
@@ -43,7 +57,9 @@ type nativeUI struct {
 	rows                 map[profileRef]*widget.Clickable
 	list                 widget.List
 	refresh, next, check widget.Clickable
+	proxyOpen            widget.Clickable
 	accounts             accountControls
+	proxy                *nativeProxyManager
 	signIn               func(context.Context, []string) ([]byte, error)
 }
 
@@ -51,6 +67,7 @@ type profileRef struct{ provider, id string }
 
 type dashboardUpdate struct {
 	data                 nativeWindowSnapshot
+	proxy                *nativeProxySnapshot
 	err                  error
 	focus                profileRef
 	accountAction, saved bool
@@ -90,6 +107,16 @@ func (ui *nativeUI) start(a action) {
 		ui.busy = "Switching…"
 	case "start-weekly":
 		ui.busy = "Starting weekly windows…"
+	case "proxy-overview":
+		ui.busy = "Loading proxies…"
+	case "proxy-check":
+		ui.busy = "Checking proxy…"
+	case "proxy-check-all":
+		ui.busy = "Checking proxies…"
+	case "proxy-enable", "proxy-disable":
+		ui.busy = "Saving proxy settings…"
+	case "proxy-fallback":
+		ui.busy = "Saving proxy policy…"
 	}
 	go func() {
 		var update dashboardUpdate
@@ -105,10 +132,18 @@ func (ui *nativeUI) start(a action) {
 			return
 		}
 		var err error
-		update.data, err = ui.readDashboard()
+		proxyAction := a.Action == "proxy-overview" || a.Action == "proxy-check" || a.Action == "proxy-check-all" || a.Action == "proxy-fallback"
+		if proxyAction {
+			var proxyData nativeProxySnapshot
+			proxyData, err = ui.readProxyManager()
+			if err == nil {
+				update.proxy = &proxyData
+			}
+		} else {
+			update.data, err = ui.readDashboard()
+		}
 		if err != nil {
-			update.data = nativeWindowSnapshot{}
-			update.err = errors.New("Could not read profiles. Check zai.exe and refresh.")
+			update.err = errors.New("Could not read ZAI data. Check zai.exe and refresh.")
 		}
 		ui.sendUpdate(update)
 	}()
@@ -121,6 +156,13 @@ func (ui *nativeUI) applyUpdate(update dashboardUpdate) {
 	}
 	if update.accountAction {
 		ui.finishAccount(update)
+	}
+	if update.proxy != nil {
+		if ui.proxy != nil {
+			ui.proxy.data = *update.proxy
+			ui.proxy.err = ""
+		}
+		return
 	}
 	if update.data.Accounts == nil {
 		return
@@ -164,7 +206,15 @@ func (ui *nativeUI) selectedAccount() *nativeAccount {
 }
 
 func (ui *nativeUI) handleClicks(gtx layout.Context) {
+	if ui.proxy != nil {
+		ui.proxyInput(gtx)
+		return
+	}
 	if ui.accountInput(gtx) {
+		return
+	}
+	if ui.busy == "" && (ui.proxyOpen.Clicked(gtx) || pressed(gtx, "P", 0)) {
+		ui.openProxyManager()
 		return
 	}
 	// Process actions against the snapshot that was visible when clicked.
@@ -215,9 +265,13 @@ func (ui *nativeUI) frame(gtx layout.Context) {
 	if len(ui.data.Accounts) > 0 {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Truncate(time.Minute).Add(time.Minute)})
 	}
+	content := ui.dashboard
+	if ui.proxy != nil {
+		content = ui.proxyScreen
+	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(ui.header),
-		layout.Flexed(1, padded(18, 14, ui.dashboard)),
+		layout.Flexed(1, padded(18, 14, content)),
 	)
 }
 
@@ -283,6 +337,9 @@ func (ui *nativeUI) toolbar(gtx layout.Context) layout.Dimensions {
 		layout.Flexed(1, align(layout.E, status)),
 		layout.Rigid(ui.search),
 		layout.Rigid(ui.button(&ui.refresh, ui.icons.refresh, "Refresh", false, ui.busy == "")),
+	}
+	if gtx.Constraints.Max.X >= gtx.Dp(900) {
+		items = append(items, layout.Rigid(ui.button(&ui.proxyOpen, ui.icons.key, "Proxy manager", false, ui.busy == "")))
 	}
 	if len(ui.data.Accounts) > 0 {
 		items = append(items, layout.Rigid(ui.button(&ui.accounts.login, ui.icons.add, "Sign in", true, ui.busy == "")))
