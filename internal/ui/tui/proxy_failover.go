@@ -60,7 +60,7 @@ func (d *dashboard) proxyFailoverKey(key byte) operation {
 			return d.proxyFailoverKey(27)
 		}
 		return d.updateProxies(func(ctx context.Context, m *manager.Manager) (string, error) {
-			_, err := m.UpdatePolicyOptions(ctx, manager.PolicyOptions{ProxyFailover: mode})
+			_, err := proxyService(m).UpdatePolicy(ctx, manager.PolicyOptions{ProxyFailover: mode})
 			return "Proxy failover set to " + mode + ".", err
 		})
 	}

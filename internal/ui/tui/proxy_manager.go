@@ -18,6 +18,8 @@ const (
 	proxyTabPolicy
 )
 
+func proxyService(m *manager.Manager) proxymanager.Service { return proxymanager.New(m) }
+
 func proxyTabName(tab proxyTab) string {
 	switch tab {
 	case proxyTabRoutes:

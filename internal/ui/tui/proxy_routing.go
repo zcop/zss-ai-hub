@@ -216,9 +216,9 @@ func (d *dashboard) commitProxyRoute(r *proxyRouting, choice proxyRouteChoice) o
 	oldDefault := v.defaultMode
 	return d.updateProxies(func(ctx context.Context, m *manager.Manager) (string, error) {
 		if r.newProfiles {
-			return "New profile default saved.", m.ChangeProxyDefault(ctx, oldDefault, choice.mode)
+			return "New profile default saved.", proxyService(m).ChangeDefault(ctx, oldDefault, choice.mode)
 		}
-		assignment, err := m.ChangeProxyRoute(ctx, r.profile, choice.mode, choice.endpoint)
+		assignment, err := proxyService(m).ChangeRoute(ctx, r.profile, choice.mode, choice.endpoint)
 		if err != nil {
 			return "", err
 		}

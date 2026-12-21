@@ -52,7 +52,7 @@ func (d *dashboard) loadProxies(save *manager.ProxyImport) operation {
 		return d.updateProxies(nil)
 	}
 	return d.updateProxies(func(ctx context.Context, m *manager.Manager) (string, error) {
-		return fmt.Sprintf("Added %d.", save.New), m.CommitProxyImport(ctx, save)
+		return fmt.Sprintf("Added %d.", save.New), proxyService(m).CommitImport(ctx, save)
 	})
 }
 
@@ -77,7 +77,7 @@ func (d *dashboard) updateProxies(change proxyChange) operation {
 			}
 			request.saved = true
 		}
-		overview, err := m.ProxyOverview(ctx)
+		overview, err := proxyService(m).Overview(ctx)
 		if err != nil {
 			if request.saved {
 				return "Saved. Press R to reload."
@@ -112,7 +112,7 @@ func proxySaveError(err error) string {
 
 func (d *dashboard) saveProxyEndpoint(expected manager.ProxyEndpoint, pool string, seats, concurrent int, enabled bool) operation {
 	return d.updateProxies(func(ctx context.Context, m *manager.Manager) (string, error) {
-		return "Proxy settings saved.", m.ChangeProxyPolicy(ctx, expected, pool, seats, concurrent, enabled)
+		return "Proxy settings saved.", proxyService(m).ChangePolicy(ctx, expected, pool, seats, concurrent, enabled)
 	})
 }
 
@@ -124,7 +124,7 @@ func (d *dashboard) checkProxy() operation {
 	}
 	name := v.endpoints[v.index].Name
 	return d.updateProxies(func(ctx context.Context, m *manager.Manager) (string, error) {
-		_, err := m.CheckProxy(ctx, name)
+		_, err := proxyService(m).Check(ctx, name)
 		if errors.Is(err, proxy.ErrProxyUnavailable) {
 			return "Proxy " + name + " is unreachable.", nil
 		}
@@ -151,9 +151,9 @@ func (d *dashboard) reviewProxies() operation {
 		defer clear(data)
 		var err error
 		if source == 'I' {
-			request.preview, err = m.PreviewProxyFile(ctx, string(data), options)
+			request.preview, err = proxyService(m).PreviewFile(ctx, string(data), options)
 		} else {
-			request.preview, err = m.PreviewProxyImport(ctx, data, options)
+			request.preview, err = proxyService(m).PreviewImport(ctx, data, options)
 		}
 		switch {
 		case err == nil:
