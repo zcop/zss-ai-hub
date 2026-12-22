@@ -55,20 +55,9 @@ jobs:
           retention-days: 7
 
   build-macos:
-    name: Build darwin / ${{ matrix.goarch }}
-    runs-on: ${{ matrix.runner }}
+    name: Build macOS artifacts
+    runs-on: macos-15-intel
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - goarch: amd64
-            runner: macos-15-intel
-          - goarch: arm64
-            # Build the arm64 artifact with the available Intel runner. Go's
-            # Darwin toolchain and Apple clang support this cross-build, while
-            # the hosted arm64 queue is not enabled for this repository.
-            runner: macos-15-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,10 +72,10 @@ jobs:
           go mod verify
           git diff --exit-code -- go.mod go.sum
       - name: Vet and package CLI and desktop
-        env:
-          GOOS: darwin
-          GOARCH: ${{ matrix.goarch }}
-        run: bash .github/package.sh
+        run: |
+          for arch in amd64 arm64; do
+            GOOS=darwin GOARCH="$arch" bash .github/package.sh
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: dist/zai-*
