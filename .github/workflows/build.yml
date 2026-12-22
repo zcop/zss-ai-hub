@@ -65,7 +65,10 @@ jobs:
           - goarch: amd64
             runner: macos-15-intel
           - goarch: arm64
-            runner: macos-15
+            # Build the arm64 artifact with the available Intel runner. Go's
+            # Darwin toolchain and Apple clang support this cross-build, while
+            # the hosted arm64 queue is not enabled for this repository.
+            runner: macos-15-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
