@@ -127,9 +127,9 @@ function editPolicy() {
    ["auto", "Automatic"],
  ])}</select></label>
  <label>Strategy<select name="strategy">${options([
-   ["flat", agy ? "Highest remaining balance" : "Highest five-hour balance"],
-   ["smart", "Smart"],
-   ["round-robin", "Round-robin"],
+   ["flat", "Sequential profile list (flat)"],
+   ["smart", "Equalize weekly quota (smart)"],
+   ["round-robin", "Sequential profile list (legacy round-robin)"],
  ])}</select></label>
  ${thresholds}
  ${

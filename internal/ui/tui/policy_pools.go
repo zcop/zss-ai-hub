@@ -217,11 +217,26 @@ func (e *policyEditor) poolHeading(l poolLayout) (string, []string, string) {
 	if p.MaxAgeSeconds%60 == 0 {
 		age = fmt.Sprintf("%dm", p.MaxAgeSeconds/60)
 	}
-	first := fmt.Sprintf("P next %s  +/- 5h %g%%  Weekly 0%%", p.Strategy, threshold)
+	// Keep the persisted strategy name visible while explaining its selection
+	// behavior at a glance. round-robin remains accepted for older catalogs.
+	first := fmt.Sprintf("P next %s (%s)  +/- 5h %g%%  Weekly 0%%", p.Strategy, strategyDescription(p.Strategy), threshold)
 	last := "Tab advanced"
 	if n > l.page {
 		last = position
 	}
 	second := fmt.Sprintf("%s  [/] max age %s  %s", source, age, last)
 	return title, []string{line(first), line(second)}, "Space toggle  A all  C clear  S save  Esc cancel"
+}
+
+func strategyDescription(strategy string) string {
+	switch strategy {
+	case "flat":
+		return "sequential list"
+	case "smart":
+		return "equalize weekly"
+	case "round-robin":
+		return "legacy flat"
+	default:
+		return "unknown"
+	}
 }

@@ -89,6 +89,9 @@ func quotaForFamily(windows []provider.QuotaWindow, family string, allowed *bool
 		if w.Window == "short" && lowerBalance(v, selection.Remaining) {
 			selection.Remaining, selection.ResetAt = v, w.ResetAt
 		}
+		if w.Window == "weekly" && lowerBalance(v, selection.WeeklyRemaining) {
+			selection.WeeklyRemaining, selection.WeeklyResetAt = v, w.ResetAt
+		}
 		if v == nil {
 			continue
 		}

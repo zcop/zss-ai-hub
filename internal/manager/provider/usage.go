@@ -59,11 +59,13 @@ type Quota struct {
 
 // The adapter chooses which provider windows govern ordinary usage.
 type SelectionQuota struct {
-	Incomplete bool       `json:"incomplete,omitempty"`
-	Exhausted  bool       `json:"exhausted"`
-	Remaining  *float64   `json:"remaining_percent,omitempty"`
-	ResetAt    *time.Time `json:"reset_at,omitempty"`
-	ValidUntil *time.Time `json:"valid_until,omitempty"`
+	Incomplete      bool       `json:"incomplete,omitempty"`
+	Exhausted       bool       `json:"exhausted"`
+	Remaining       *float64   `json:"remaining_percent,omitempty"`
+	ResetAt         *time.Time `json:"reset_at,omitempty"`
+	WeeklyRemaining *float64   `json:"weekly_remaining_percent,omitempty"`
+	WeeklyResetAt   *time.Time `json:"weekly_reset_at,omitempty"`
+	ValidUntil      *time.Time `json:"valid_until,omitempty"`
 }
 
 type QuotaSelector interface {

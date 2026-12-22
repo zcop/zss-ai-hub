@@ -46,6 +46,8 @@ Usage: zai [command]
   switch agy --policy [--mode manual|auto] [--strategy flat|smart|round-robin]
              [--threshold PERCENT] [--other-threshold PERCENT] [--quota on|off]
              [--failures COUNT] [--invalid-auth on|off] [--json]
+      flat uses a sequential profile list; smart equalizes weekly quota;
+      round-robin is the legacy alias for flat.
   switch agy --next [@id] [--family gemini|other] [--json]
   rename agy <profile|@id> <new> [--json]
   enable agy <profile|@id> [--clear-hold] [--json]
@@ -118,6 +120,8 @@ Usage: zai [command]
                         [--failures <count>] [--invalid-auth on|off]
                         [--pools <id,id...>|none] [--match any|all]
                         [--pool-threshold <percent>] [--max-age <seconds>]
+      flat uses a sequential profile list; smart equalizes weekly quota;
+      round-robin is the legacy alias for flat.
       --quota off pauses quota triggers and keeps saved rules and health triggers.
       With strict (default), a proxied profile needs a proxied standby.
       With profile, the standby uses its own route, which can be direct.

@@ -31,6 +31,9 @@ func (Adapter) FamilyQuota(q *provider.Quota, family string) (provider.Selection
 			if s.ValidUntil == nil || w.ResetAt.Before(*s.ValidUntil) {
 				s.ValidUntil = w.ResetAt
 			}
+			if w.Window == "weekly" && (s.WeeklyRemaining == nil || *w.RemainingPercent < *s.WeeklyRemaining) {
+				s.WeeklyRemaining, s.WeeklyResetAt = w.RemainingPercent, w.ResetAt
+			}
 			if s.Remaining == nil || *w.RemainingPercent < *s.Remaining {
 				s.Remaining = w.RemainingPercent
 			}

@@ -168,14 +168,14 @@ func switchPolicy(ctx context.Context, m *manager.Manager, args []string, out io
 		}{p})
 	}
 	if agy {
-		_, err := fmt.Fprintf(out, "AGY mode %s\tStrategy %s\tQuota switching %s\nGemini %g%%\tClaude/GPT %g%% (5h and weekly)\nFailure threshold %d\tInvalid auth %t\n", p.Mode, p.Strategy, quotaState(p), p.Threshold, p.AlternateThreshold, p.FailureThreshold, p.InvalidAuth)
+		_, err := fmt.Fprintf(out, "AGY mode %s\tStrategy %s (%s)\tQuota switching %s\nGemini %g%%\tClaude/GPT %g%% (5h and weekly)\nFailure threshold %d\tInvalid auth %t\n", p.Mode, p.Strategy, strategyDescription(p.Strategy), quotaState(p), p.Threshold, p.AlternateThreshold, p.FailureThreshold, p.InvalidAuth)
 		return err
 	}
 	return writePolicy(out, p)
 }
 
 func writePolicy(out io.Writer, p manager.SwitchPolicy) error {
-	_, err := fmt.Fprintf(out, "Mode %s\tStrategy %s\tQuota switching %s\tDaemon policy %s\n", p.Mode, p.Strategy, quotaState(p), p.DaemonPolicy)
+	_, err := fmt.Fprintf(out, "Mode %s\tStrategy %s (%s)\tQuota switching %s\tDaemon policy %s\n", p.Mode, p.Strategy, strategyDescription(p.Strategy), quotaState(p), p.DaemonPolicy)
 	if err == nil {
 		_, err = fmt.Fprintf(out, "Codex 5h %g%%\tReview 5h %g%%\tFamily fallback %s\n", p.Threshold, p.AlternateThreshold, p.FamilyFallback)
 	}
@@ -186,6 +186,19 @@ func writePolicy(out io.Writer, p manager.SwitchPolicy) error {
 		_, err = fmt.Fprintf(out, "Pools %s\tMatch %s\tThreshold %g%%\tMax age %ds\n", p.Pools, p.Match, p.PoolThreshold, p.MaxAgeSeconds)
 	}
 	return err
+}
+
+func strategyDescription(strategy string) string {
+	switch strategy {
+	case "flat":
+		return "sequential profile list"
+	case "smart":
+		return "equalize weekly quota"
+	case "round-robin":
+		return "legacy flat alias"
+	default:
+		return "unknown"
+	}
 }
 
 func quotaState(p manager.SwitchPolicy) string {
