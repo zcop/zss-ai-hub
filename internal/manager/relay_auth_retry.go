@@ -106,16 +106,7 @@ func (m *Manager) failoverRelayAuth(ctx context.Context, target RelayBinding, st
 	if policy.Mode != "auto" || current.canLaunch() != nil || current.busy(time.Now()) {
 		return RelayGrant{}, ErrProfileUnavailable
 	}
-	candidates, err := m.records(tx, false)
-	if err != nil {
-		return RelayGrant{}, err
-	}
-	for i, candidate := range candidates {
-		if !candidate.relayLoginValid(m.provider, time.Now()) {
-			candidates[i].Enabled = false
-		}
-	}
-	next, err := m.chooseStandbyFrom(ctx, tx, candidates, current.Name, policy, "", target.standbyNeedsProxy(policy))
+	next, err := m.chooseRelayStandby(ctx, tx, current, policy, target.standbyNeedsProxy(policy))
 	if err != nil {
 		return RelayGrant{}, err
 	}

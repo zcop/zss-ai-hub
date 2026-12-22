@@ -130,6 +130,9 @@ func (m *Manager) switchReason(r record, policy SwitchPolicy, now time.Time, rel
 			return "auth_required"
 		}
 	case "unavailable", "network_error", "rate_limited", "forbidden", "invalid_response", "route_error", "error":
+		if r.Relay != nil && r.Relay.Health == "ok" && r.Relay.CheckedAt.After(r.Live.CheckedAt) {
+			return ""
+		}
 		if policy.FailureThreshold > 0 && r.Live != nil && r.Live.ConsecutiveFailures >= policy.FailureThreshold {
 			return "refresh_failures"
 		}

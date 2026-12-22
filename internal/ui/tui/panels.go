@@ -190,7 +190,7 @@ func (d *dashboard) previewLines() []string {
 		"quota":               "Auto mode would switch after a check because quota is low.",
 		"pool_quota":          "Auto mode would switch because a quota pool rule was met.",
 		"auth_required":       "Auto mode would switch because sign-in is required.",
-		"refresh_failures":    "Auto mode would switch after consecutive failed checks.",
+		"refresh_failures":    "The threshold for consecutive failed checks has been reached.",
 	}
 	active, next := p.Active, p.Candidate
 	if active == "" {

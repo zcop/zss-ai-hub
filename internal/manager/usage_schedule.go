@@ -58,17 +58,19 @@ func (r record) scheduledCheckAt(now time.Time) time.Time {
 }
 
 func (m *Manager) dueProfile(ctx context.Context, tx *sql.Tx, now time.Time) (record, error) {
-	// Give the active profile priority on first check and at most once
-	// a minute thereafter. Leave room for unchecked and overdue standbys.
+	// Keep due relay rechecks ahead of the standby backlog even after a
+	// switch. Ordinary active checks get priority at most once a minute.
 	rows, err := tx.QueryContext(ctx, profileQuery+`
 		AND p.enabled=1 AND p.removed_at IS NULL
 		AND (p.cooldown_until IS NULL OR julianday(p.cooldown_until)<=julianday(?))
 		AND (l.next_check_at IS NULL OR julianday(l.next_check_at)<=julianday(?)
 			OR (l.health='ready' AND julianday(l.checked_at)<=julianday(hint.value)))
 		AND (j.expires_at IS NULL OR julianday(j.expires_at)<=julianday(?))
-		ORDER BY CASE WHEN a.profile_id IS NOT NULL AND
-			(l.checked_at IS NULL OR julianday(l.checked_at)<=julianday(?,'-1 minute'))
-			THEN 0 ELSE 1 END,
+		ORDER BY CASE
+			WHEN a.profile_id IS NOT NULL AND
+				(l.checked_at IS NULL OR julianday(l.checked_at)<=julianday(?,'-1 minute')) THEN 0
+			WHEN l.checked_at=rc.checked_at AND julianday(l.next_check_at)<julianday(l.checked_at,'+1 minute') THEN 1
+			ELSE 2 END,
 			julianday(l.next_check_at), a.profile_id IS NULL, p.name`, m.provider.ID(), now, now, now, now)
 	if err != nil {
 		return record{}, err

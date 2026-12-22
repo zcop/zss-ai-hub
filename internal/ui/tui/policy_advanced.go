@@ -156,6 +156,9 @@ func (d *dashboard) policyPrompt() string {
 		'T': "Maximum pool age in seconds (1 to 86400)",
 		'G': "Family fallback (Tab cycles)  same-family-first / same-account-first / strict-family",
 	}[e.field]
+	if e.field == 'F' && e.provider != agyID {
+		prompt = "Failed refreshes or relay errors (0 disables)\nZAI switches first, then rechecks the old profile."
+	}
 	if e.hint != "" {
 		prompt = e.hint
 	}

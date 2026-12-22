@@ -266,7 +266,7 @@ func switchExplanation(reason string) string {
 		"quota":               "Auto mode would switch due to low quota.",
 		"pool_quota":          "Auto mode would switch due to a named quota pool.",
 		"auth_required":       "Auto mode would switch due to a sign-in failure.",
-		"refresh_failures":    "Auto mode would switch after repeated failed checks.",
+		"refresh_failures":    "Auto mode would switch because the failure threshold was reached.",
 	}[reason]
 }
 

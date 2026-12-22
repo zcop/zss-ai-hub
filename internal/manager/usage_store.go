@@ -45,6 +45,10 @@ func saveUsage(tx *sql.Tx, adapter provider.QuotaSelector, r *record, result Usa
 	default:
 		next = now.Add(5 * time.Minute)
 	}
+	return storeUsage(tx, adapter, r, result, now, next)
+}
+
+func storeUsage(tx *sql.Tx, adapter provider.QuotaSelector, r *record, result UsageResult, now, next time.Time) error {
 	if result.RetryAt != nil && result.RetryAt.After(next) {
 		next = *result.RetryAt
 	}

@@ -141,6 +141,9 @@ func (m *Manager) recordRelay(ctx context.Context, target RelayBinding, result U
 	if err := saveRelayResult(tx, &r, result); err != nil {
 		return err
 	}
+	if !started.IsZero() && r.Relay.needsRecheck() {
+		return m.switchAfterRelayError(ctx, tx, target, r)
+	}
 	return tx.Commit()
 }
 
@@ -153,6 +156,12 @@ func (b RelayBinding) accepts(r record, activation int64, started time.Time) boo
 
 func saveRelayResult(tx *sql.Tx, r *record, result UsageResult) error {
 	now := time.Now().UTC()
+	// A burst of failures must not keep moving the first check into the
+	// future. A later provider Retry-After is still applied by storeUsage.
+	recheck := now.Add(5 * time.Second)
+	if r.relayRecheckPending() && r.Live.NextCheckAt.Before(recheck) {
+		recheck = r.Live.NextCheckAt
+	}
 	if err := saveRelay(tx, r, result, now); err != nil {
 		return err
 	}
@@ -165,9 +174,31 @@ func saveRelayResult(tx *sql.Tx, r *record, result UsageResult) error {
 		if r.Live != nil && r.Live.RetryAt != nil && (result.RetryAt == nil || r.Live.RetryAt.After(*result.RetryAt)) {
 			result.RetryAt = r.Live.RetryAt
 		}
+		if r.Relay.needsRecheck() {
+			return storeUsage(tx, nil, r, result, now, recheck)
+		}
 		return saveUsage(tx, nil, r, result, now)
 	}
 	return nil
+}
+
+func (c *RelayCheck) needsRecheck() bool {
+	if c == nil {
+		return false
+	}
+	switch c.Health {
+	case "network_error", "unavailable", "rate_limited", "forbidden", "route_error", "error":
+		return true
+	}
+	return false
+}
+
+// A relay failure writes both observations together. A later usage check
+// replaces Live. A failed workspace verification also writes Relay, but
+// its accompanying quota proves the monitor already performed the check.
+func (r record) relayRecheckPending() bool {
+	return r.Relay.needsRecheck() && r.Live != nil && r.Live.CheckedAt.Equal(r.Relay.CheckedAt) &&
+		(r.Quota == nil || !r.Quota.ObservedAt.Equal(r.Live.CheckedAt))
 }
 
 func saveRelay(tx *sql.Tx, r *record, result UsageResult, now time.Time) error {
