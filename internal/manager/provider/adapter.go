@@ -46,6 +46,14 @@ type SignIn interface {
 	Login(ctx context.Context, home string, deviceAuth bool, terminal Terminal) error
 }
 
+// ProxiedSignIn is an optional sign-in path for providers whose native
+// browser/device flow can honor an explicit outbound proxy. The manager only
+// supplies a route that was selected and validated for the profile. Providers
+// that cannot enforce the route should omit this capability.
+type ProxiedSignIn interface {
+	LoginWithProxy(ctx context.Context, home string, deviceAuth bool, terminal Terminal, proxyURL string) error
+}
+
 type Launcher interface {
 	Launch(ctx context.Context, home string, args []string, terminal Terminal) error
 }

@@ -9,6 +9,6 @@ import (
 )
 
 // Leave sign-in to the native CLI where private callback input is unavailable.
-func browserLogin(context.Context, string, provider.Terminal) (bool, error) {
+func browserLogin(context.Context, string, provider.Terminal, string) (bool, error) {
 	return false, nil
 }

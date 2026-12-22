@@ -70,10 +70,10 @@ func (m *Manager) ReloginProfile(ctx context.Context, ref string, deviceAuth boo
 }
 
 func (m *Manager) relogin(ctx context.Context, r record, deviceAuth bool, terminal Terminal) error {
-	if err := m.allowNativeNetwork(ctx, m.db, r.ID); err != nil {
-		return err
-	}
 	if worker, ok := m.provider.(provider.Worker); ok {
+		if err := m.allowNativeNetwork(ctx, m.db, r.ID); err != nil {
+			return err
+		}
 		return m.renewWorker(ctx, worker, r, deviceAuth, terminal)
 	}
 	adapter, ok := m.provider.(provider.Renewal)
@@ -91,6 +91,32 @@ func (m *Manager) relogin(ctx context.Context, r record, deviceAuth bool, termin
 	if len(r.identity) == 0 {
 		return errors.New("no verified account identity saved for this profile, sign in under a new name")
 	}
+	// Native sign-in is normally blocked for an isolated profile. Codex has an
+	// explicit routed sign-in path, so use the selected endpoint instead of
+	// failing before its browser callback can be created. A direct fallback is
+	// deliberately rejected to preserve the profile's kill-switch policy.
+	route, err := m.proxyRoute(ctx, m.db, r.ID)
+	if err != nil {
+		return err
+	}
+	if route.Proxy != nil {
+		proxied, ok := adapter.(provider.ProxiedSignIn)
+		if !ok {
+			return errors.New("this provider cannot perform re-login through the assigned proxy")
+		}
+		return m.reloginWithAdapter(ctx, r, deviceAuth, terminal, adapter, proxied.LoginWithProxy, route.Proxy.URL)
+	}
+	if err := m.allowNativeNetwork(ctx, m.db, r.ID); err != nil {
+		return err
+	}
+	return m.reloginWithAdapter(ctx, r, deviceAuth, terminal, adapter, func(ctx context.Context, home string, deviceAuth bool, terminal provider.Terminal, _ string) error {
+		return adapter.Login(ctx, home, deviceAuth, terminal)
+	}, "")
+}
+
+type signInFunc func(context.Context, string, bool, provider.Terminal, string) error
+
+func (m *Manager) reloginWithAdapter(ctx context.Context, r record, deviceAuth bool, terminal Terminal, adapter provider.Renewal, signIn signInFunc, proxyURL string) error {
 	previous, err := m.currentCredential(r)
 	if err != nil {
 		return err
@@ -106,7 +132,7 @@ func (m *Manager) relogin(ctx context.Context, r record, deviceAuth bool, termin
 		return err
 	}
 	defer os.RemoveAll(staging)
-	if err := adapter.Login(ctx, staging, deviceAuth, terminal); err != nil {
+	if err := signIn(ctx, staging, deviceAuth, terminal, proxyURL); err != nil {
 		return err
 	}
 	fresh, err := m.currentCredential(m.newRecord(r.Name, staging))
@@ -191,9 +217,6 @@ func (m *Manager) applyRenewal(ctx context.Context, adapter provider.Renewal, or
 	}
 	r, err := m.lookupID(tx, original.ID)
 	if err != nil {
-		return err
-	}
-	if err := m.allowNativeNetwork(ctx, tx, r.ID); err != nil {
 		return err
 	}
 	if r.ID != original.ID || r.home != original.home || r.credential != original.credential ||

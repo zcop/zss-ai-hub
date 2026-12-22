@@ -23,7 +23,7 @@ import (
 
 // browserLogin handles interactive POSIX sessions. For non-terminal stdin,
 // leave the native Codex CLI in charge of its normal sign-in behavior.
-func browserLogin(ctx context.Context, home string, terminal provider.Terminal) (handled bool, err error) {
+func browserLogin(ctx context.Context, home string, terminal provider.Terminal, proxyURL string) (handled bool, err error) {
 	input, ok := terminal.In.(*os.File)
 	if !ok {
 		return false, nil
@@ -59,7 +59,7 @@ func browserLogin(ctx context.Context, home string, terminal provider.Terminal) 
 			err = errors.Join(err, errors.New("could not restore terminal settings"))
 		}
 	}()
-	err = runBrowserLogin(ctx, home, input, prompt)
+	err = runBrowserLogin(ctx, home, input, prompt, proxyURL)
 	if errors.Is(err, context.DeadlineExceeded) {
 		err = errors.New("browser sign-in timed out, start a new sign-in")
 	}
@@ -71,7 +71,7 @@ func isTerminal(file *os.File) bool {
 	return err == nil
 }
 
-func runBrowserLogin(ctx context.Context, home string, input *os.File, prompt io.Writer) error {
+func runBrowserLogin(ctx context.Context, home string, input *os.File, prompt io.Writer, proxyURL string) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	cmd, err := command(ctx, "app-server", "--listen", "stdio://")
@@ -79,7 +79,7 @@ func runBrowserLogin(ctx context.Context, home string, input *os.File, prompt io
 		return err
 	}
 	cmd.Dir = home
-	cmd.Env = profileEnvironment(home)
+	cmd.Env = profileEnvironmentForRoute(home, proxyURL)
 	return withAppServer(cmd, func(stdin io.Writer, replies *os.File) error {
 		rpc := loginRPC{requests: json.NewEncoder(stdin), replies: replies}
 		return waitForLogin(ctx, &rpc, input, prompt)
