@@ -62,6 +62,11 @@ func HealthLabel(p manager.Profile, now time.Time) string {
 		}
 		return "file error"
 	}
+	// A provider-authentication rejection takes precedence over cached quota.
+	// The user must re-login before the profile can re-enter rotation.
+	if p.Health == "auth_required" || p.Health == "refresh_failed" {
+		return "re-login required"
+	}
 	switch p.CurrentLimit(now) {
 	case manager.LimitShort:
 		return "cooldown"
@@ -80,8 +85,6 @@ func HealthLabel(p manager.Profile, now time.Time) string {
 		return QuotaLabel(p, now)
 	case "pending", "unsupported", "unavailable", "forbidden":
 		return p.Health
-	case "auth_required", "refresh_failed":
-		return "re-login required"
 	case "refresh_needed":
 		return "refresh needed"
 	case "credentials_rotated":
