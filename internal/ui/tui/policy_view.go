@@ -13,7 +13,7 @@ func (d *dashboard) policyView(width, rows int) string {
 		}
 		return d.modal("AGY switching and quota", []string{
 			"W    Mode           " + p.Mode,
-			"P    Strategy       " + p.Strategy,
+			"P    Strategy       " + strategyLabel(p.Strategy),
 			"B    Quota rules    " + state,
 			fmt.Sprintf("+/-  Gemini         %g%%", p.Threshold),
 			fmt.Sprintf("[/]  Claude / GPT   %g%%", p.AlternateThreshold),

@@ -53,6 +53,7 @@ var helpSections = []helpSection{
 		{"U", "Refresh (may switch)"},
 		{"Shift+K", "Check without switching"},
 		{"Ctrl+R", "Use reset credit"},
+		{"F3 then P", "Start weekly windows"},
 		{"Ctrl+P", "Set usage check interval"},
 		{"!", "View check details"},
 		{"?", "Preview next switch"},
@@ -63,7 +64,7 @@ var helpSections = []helpSection{
 		{"B", "Pause or resume rules"},
 		{"1", "Review failover presets"},
 		{"O", "Cycle daemon policy"},
-		{"Z", "Edit error failover and routing"},
+		{"Z", "Error failover & routing"},
 		{"Ctrl+L", "View switch history"},
 		{"Ctrl+O", "Clear manager hold only"},
 	}},
@@ -87,7 +88,7 @@ var helpSections = []helpSection{
 		{"Y", "Acknowledge restart"},
 		{"4", "Toggle legacy HTTP proxy"},
 		{"5", "Link or unlink config"},
-		{"P", "Manage proxies and routes"},
+		{"P", "Manage proxy routes"},
 	}},
 	{"Reading the table", []shortcut{
 		{">", "Selected row"},
@@ -101,13 +102,25 @@ var helpSections = []helpSection{
 }
 
 const (
-	helpKeyWidth    = 12
-	helpDivider     = " | "
-	helpColumnWidth = 36
+	helpKeyWidth = 12
+	helpDivider  = " | "
 )
 
 type helpRow struct {
 	section, index int
+}
+
+// Measure the longest shortcut so a long left-hand action can never
+// push a key or description in the second column out of the dialog.
+func helpColumnWidth() int {
+	width := 0
+	for _, section := range helpSections {
+		width = max(width, len(section.title))
+		for _, row := range section.rows {
+			width = max(width, helpKeyWidth+len(row.action))
+		}
+	}
+	return width
 }
 
 func helpRows(columns int) []helpRow {
@@ -171,7 +184,7 @@ func helpPage(rows []helpRow, start, step, room int) (count, gaps int) {
 func (d *dashboard) helpView() string {
 	span := min(95, d.cols-1)
 	columns := 1
-	if span-4 >= 2*helpColumnWidth+len(helpDivider) {
+	if span-4 >= 2*helpColumnWidth()+len(helpDivider) {
 		columns = 2
 	}
 	width := (span - 4 - (columns-1)*len(helpDivider)) / columns

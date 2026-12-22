@@ -82,7 +82,7 @@ func runBrowserLogin(ctx context.Context, home string, input *os.File, prompt io
 	cmd.Env = profileEnvironmentForRoute(home, proxyURL)
 	return withAppServer(cmd, func(stdin io.Writer, replies *os.File) error {
 		rpc := loginRPC{requests: json.NewEncoder(stdin), replies: replies}
-		return waitForLogin(ctx, &rpc, input, prompt)
+		return waitForLogin(ctx, &rpc, input, prompt, proxyURL != "")
 	})
 }
 
@@ -124,7 +124,7 @@ func withAppServer(cmd *exec.Cmd, exchange func(io.Writer, *os.File) error) erro
 	return exchange(stdin, replies)
 }
 
-func waitForLogin(ctx context.Context, rpc *loginRPC, input *os.File, prompt io.Writer) error {
+func waitForLogin(ctx context.Context, rpc *loginRPC, input *os.File, prompt io.Writer, proxied bool) error {
 	startup, endStartup := context.WithTimeout(ctx, 15*time.Second)
 	reply, err := rpc.start(startup)
 	endStartup()
@@ -138,10 +138,18 @@ func waitForLogin(ctx context.Context, rpc *loginRPC, input *os.File, prompt io.
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(prompt, "Open this URL in your browser\n%s\nWaiting for the browser. Over SSH, paste the full callback URL and press Enter. Pasted input is hidden.\n", reply.Result.AuthURL); err != nil {
+	instruction := "Open this URL in your browser"
+	if proxied {
+		// The system browser may be an already-running process with a
+		// different route. Keep the URL on the private terminal.
+		instruction = "Open this URL in a browser configured for the profile's proxy. ZAI only sets the proxy for Codex."
+	}
+	if _, err := fmt.Fprintf(prompt, "%s\n%s\nWaiting for the browser. Over SSH, paste the full callback URL and press Enter. Pasted input is hidden.\n", instruction, reply.Result.AuthURL); err != nil {
 		return errors.New("cannot display sign-in prompt")
 	}
-	openBrowser(ctx, reply.Result.AuthURL)
+	if !proxied {
+		openBrowser(ctx, reply.Result.AuthURL)
+	}
 	for {
 		message, pasteReady, err := rpc.next(ctx, input)
 		if err != nil {

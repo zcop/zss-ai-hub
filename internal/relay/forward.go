@@ -143,13 +143,22 @@ func (s *worker) forward(w http.ResponseWriter, r *http.Request, session *comman
 		attempt.started = time.Now().UTC()
 		response, err := s.roundTrip(req, grant)
 		if err != nil {
+			if errors.Is(err, manager.ErrUsageDiscarded) {
+				if retryingQuota {
+					trace.Record("retry_response", "selection_changed", attempt.details(0))
+				}
+				reject(w, 503, "The selected profile or login changed before retry. Send the request again.")
+				return
+			}
 			if retryingQuota {
 				trace.Record("retry_response", "network_error", attempt.details(0))
 			}
 			if rejectProxyError(w, err) {
 				return
 			}
-			if r.Context().Err() == nil && !grant.RequiresOutboundProxy() {
+			// The dispatcher distinguishes a failed proxy handshake from a
+			// dropped upstream connection after the tunnel was established.
+			if r.Context().Err() == nil && (!grant.RequiresOutboundProxy() || errors.Is(err, proxy.ErrUpstreamUnavailable)) {
 				s.report(grant.Binding(), 0, attempt.started, nil)
 			}
 			reject(w, 502, "Could not reach the selected workspace.")

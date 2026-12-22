@@ -179,13 +179,10 @@ func (e *policyEditor) quotaKey(key byte, width, rows int) {
 			e.advancedKey('M')
 		}
 	case 'p', 'P':
-		switch p.Strategy {
-		case "flat":
-			p.Strategy = "smart"
-		case "smart":
-			p.Strategy = "round-robin"
-		default:
+		if p.Strategy == "smart" {
 			p.Strategy = "flat"
+		} else {
+			p.Strategy = "smart"
 		}
 	case '+', '=', '-':
 		threshold := &p.Threshold
@@ -219,7 +216,7 @@ func (e *policyEditor) save(ctx context.Context, m *manager.Manager) string {
 	if e.original.Mode != e.draft.Mode {
 		changes.Mode = e.draft.Mode
 	}
-	if e.original.Strategy != e.draft.Strategy {
+	if strategyLabel(e.original.Strategy) != strategyLabel(e.draft.Strategy) {
 		changes.Strategy = e.draft.Strategy
 	}
 	if e.original.Threshold != e.draft.Threshold {
@@ -278,19 +275,19 @@ func (e *policyEditor) save(ctx context.Context, m *manager.Manager) string {
 		return "Saved advanced routing."
 	}
 	if e.provider == agyID {
-		return fmt.Sprintf("Saved AGY policy - %s, %s, Gemini %g%%, other %g%%", saved.Mode, saved.Strategy, saved.Threshold, saved.AlternateThreshold)
+		return fmt.Sprintf("Saved AGY policy - %s, %s, Gemini %g%%, other %g%%", saved.Mode, strategyLabel(saved.Strategy), saved.Threshold, saved.AlternateThreshold)
 	}
 	if changes.DaemonPolicy != "" {
 		return "Saved daemon policy - " + saved.DaemonPolicy
 	}
 	if saved.QuotaPaused {
-		return fmt.Sprintf("Saved policy - quota rules paused, %s, %s", saved.Mode, saved.Strategy)
+		return fmt.Sprintf("Saved policy - quota rules paused, %s, %s", saved.Mode, strategyLabel(saved.Strategy))
 	}
 	if changes.AlternateThreshold != nil || changes.FamilyFallback != "" {
 		return fmt.Sprintf("Saved policy - Review %g%%, %s", saved.AlternateThreshold, saved.FamilyFallback)
 	}
 	if saved.Pools != "" {
-		return fmt.Sprintf("Saved policy - %s, %s, %s pool at %g%%", saved.Mode, saved.Strategy, saved.Match, saved.PoolThreshold)
+		return fmt.Sprintf("Saved policy - %s, %s, %s pool at %g%%", saved.Mode, strategyLabel(saved.Strategy), saved.Match, saved.PoolThreshold)
 	}
-	return fmt.Sprintf("Saved policy - %s, %s, 5h threshold %g%%", saved.Mode, saved.Strategy, saved.Threshold)
+	return fmt.Sprintf("Saved policy - %s, %s, 5h threshold %g%%", saved.Mode, strategyLabel(saved.Strategy), saved.Threshold)
 }

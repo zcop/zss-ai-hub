@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ type accountRequest struct {
 	kind, provider, id, name string
 	method, path             string
 	shared                   bool
+	switchSupported          bool
 }
 
 func (a accountRequest) interactive() bool { return a.kind == "login" || a.kind == "relogin" }
@@ -24,10 +26,10 @@ func (a accountRequest) arguments() []string {
 		return nil
 	}
 	if a.kind == "start-weekly" {
-		if a.provider != "codex" {
+		if !a.switchSupported {
 			return nil
 		}
-		return []string{"usage", "codex", "--start-weekly", "--json"}
+		return (action{Action: a.kind, Provider: a.provider}).arguments()
 	}
 	add := a.kind == "login" || a.kind == "import"
 	if add {
@@ -47,7 +49,7 @@ func (a accountRequest) arguments() []string {
 		ref := a.name
 		if a.kind == "relogin" {
 			// Windows lacks Codex credential locking.
-			if !agy {
+			if !agy && !a.switchSupported {
 				return nil
 			}
 			ref = "@" + a.id
@@ -105,6 +107,10 @@ func (a accountRequest) failure(err error) string {
 		return "Sign-in canceled. Try again when you’re ready."
 	case a.interactive() && errors.Is(err, context.DeadlineExceeded):
 		return "Sign-in timed out. Start a new sign-in."
+	case a.interactive() && errors.Is(err, errNoSignInTerminal):
+		return "Could not open a sign-in terminal. Launch ZAI Desktop from a terminal and try again."
+	case a.kind == "relogin" && a.provider == "codex":
+		return "Use the original Codex account and check the assigned network route before retrying."
 	case a.kind == "relogin":
 		return "Use the original Google account and finish any active turns before retrying."
 	case a.kind == "login":
@@ -121,6 +127,8 @@ func (a accountRequest) failure(err error) string {
 		return "Check that the Codex home has a file-based login that hasn’t already been imported."
 	case a.kind == "switch" || a.kind == "next":
 		return "The profile may no longer be ready. Refresh and check usage before switching."
+	case a.kind == "start-weekly" && errors.Is(err, context.Canceled):
+		return "Weekly starts stopped. Some pings may have been sent. Check usage before retrying."
 	case a.kind == "start-weekly":
 		return "Could not start weekly windows. Check the Codex installation and try again."
 	case a.kind == "check":
@@ -130,6 +138,37 @@ func (a accountRequest) failure(err error) string {
 	default:
 		return "Could not update this profile. Refresh the list and try again."
 	}
+}
+
+var errNoSignInTerminal = errors.New("sign-in terminal unavailable")
+
+func weeklySummary(raw []byte) (string, error) {
+	var report struct {
+		Results []struct{ Outcome string }
+	}
+	invalid := errors.New("Could not verify the weekly results. Refresh and check the profiles.")
+	if json.Unmarshal(raw, &report) != nil || report.Results == nil {
+		return "", invalid
+	}
+	if len(report.Results) == 0 {
+		return "No profiles needed a weekly start.", nil
+	}
+	counts := make(map[string]int)
+	for _, r := range report.Results {
+		switch r.Outcome {
+		case "started", "unverified", "skipped", "failed":
+			counts[r.Outcome]++
+		default:
+			return "", invalid
+		}
+	}
+	var parts []string
+	for _, outcome := range []string{"started", "unverified", "skipped", "failed"} {
+		if n := counts[outcome]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, outcome))
+		}
+	}
+	return "Weekly windows · " + strings.Join(parts, " · "), nil
 }
 
 // A successful write and a successful re-read are separate events. Never
@@ -165,6 +204,7 @@ func (ui *nativeUI) submitAccount(a accountRequest) {
 		ui.busy = "Starting weekly windows…"
 	}
 	ui.err = ""
+	ui.poll = nil
 	go func() {
 		defer cancel()
 		update := dashboardUpdate{accountAction: true}
@@ -172,9 +212,9 @@ func (ui *nativeUI) submitAccount(a accountRequest) {
 		if err != nil {
 			update.err = errors.New(a.failure(err))
 		} else if a.kind == "start-weekly" {
-			// The weekly action returns a report rather than an account object.
-			// A successful command is enough to close the confirmation dialog,
-			// and the dashboard read below supplies the refreshed account state.
+			// A batch can contain both successes and failures. Never prompt
+			// for a second quota-consuming run after a malformed response.
+			update.weekly, update.err = weeklySummary(raw)
 			update.saved = true
 		} else {
 			var result struct {
@@ -194,7 +234,7 @@ func (ui *nativeUI) submitAccount(a accountRequest) {
 			data, readErr := ui.readDashboard()
 			if readErr == nil {
 				update.data = data
-			} else if update.saved {
+			} else if update.saved && update.err == nil {
 				update.err = errors.New("Changes saved. Refresh to reload the profile list.")
 			}
 		}
@@ -217,6 +257,11 @@ func (ui *nativeUI) finishAccount(update dashboardUpdate) {
 	d.cancelRun = nil
 	if update.saved || update.data.Accounts != nil && d.target.id != "" && !d.targetPresent(update.data) {
 		ui.accounts.dialog = nil
+		if d.kind == "start-weekly" {
+			ui.accounts.weekly = update.weekly
+			ui.accounts.noticeUntil = time.Now().Add(15 * time.Second)
+			return
+		}
 		if update.saved && update.err == nil {
 			ui.accounts.notice = "Changes saved"
 			switch d.kind {
@@ -228,8 +273,6 @@ func (ui *nativeUI) finishAccount(update dashboardUpdate) {
 				ui.accounts.notice = "Profile imported"
 			case "remove":
 				ui.accounts.notice = "Profile removed"
-			case "start-weekly":
-				ui.accounts.notice = "Weekly windows started"
 			}
 			ui.accounts.noticeUntil = time.Now().Add(4 * time.Second)
 		}

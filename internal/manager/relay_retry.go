@@ -29,6 +29,8 @@ type relayRetry struct {
 	digest         []byte
 	policy         SwitchPolicy
 	confirmedUntil time.Time
+	auth           bool
+	requireProxy   bool
 }
 
 func (m *Manager) relayQuotaAllowed(tx *sql.Tx) bool {
@@ -114,10 +116,14 @@ func (m *Manager) tryRelayRetry(ctx context.Context, target RelayBinding, starte
 		!current.relayLoginValid(m.provider, now) || current.canLaunch() != nil || current.busy(now) || current.familyHeld(current.PrimaryFamily(), now) {
 		return nil, confirmed, errors.Join(ErrProfileUnavailable, tx.Commit())
 	}
+	requireProxy, err := m.retryNeedsProxy(ctx, tx, target, policy)
+	if err != nil {
+		return nil, confirmed, errors.Join(err, tx.Commit())
+	}
 	if activation != target.activation {
 		// Another request may already have switched. Only validate the
 		// existing selection in relayGrant. Never rotate a second time.
-		return &relayRetry{original: target, started: started, id: current.ID, digest: current.digest, policy: policy}, confirmed, nil
+		return &relayRetry{original: target, started: started, id: current.ID, digest: current.digest, policy: policy, requireProxy: requireProxy}, confirmed, nil
 	}
 
 	candidates, err := m.records(tx, false)
@@ -129,7 +135,6 @@ func (m *Manager) tryRelayRetry(ctx context.Context, target RelayBinding, starte
 			candidates[i].Enabled = false
 		}
 	}
-	requireProxy := target.standbyNeedsProxy(policy)
 	next, err := m.chooseStandbyFrom(ctx, tx, candidates, current.Name, policy, "", requireProxy)
 	if err == nil && next.ID == "" && reset.rejected.IsZero() {
 		for _, r := range candidates {
@@ -167,7 +172,7 @@ func (m *Manager) tryRelayRetry(ctx context.Context, target RelayBinding, starte
 	}
 	return &relayRetry{
 		original: target, started: started, id: next.ID, digest: next.digest,
-		policy: policy, confirmedUntil: confirmedUntil,
+		policy: policy, confirmedUntil: confirmedUntil, requireProxy: requireProxy,
 	}, confirmed, nil
 }
 
@@ -185,17 +190,29 @@ func (m *Manager) validateRelayRetry(tx *sql.Tx, retry *relayRetry, current reco
 	if err != nil || policy != retry.policy || !current.eligibleForSelection(policy, now) {
 		return ErrUsageDiscarded
 	}
+	reason := "relay_quota_retry"
+	if retry.auth {
+		reason = "relay_auth_retry"
+	}
 	var switched time.Time
 	err = tx.QueryRow(`SELECT switched_at FROM switch_history
-		WHERE provider=? AND id=? AND previous_id=? AND profile_id=? AND reason='relay_quota_retry'
+		WHERE provider=? AND id=? AND previous_id=? AND profile_id=? AND reason=?
 		AND id=(SELECT min(id) FROM switch_history WHERE provider=? AND id>?)`,
-		m.provider.ID(), activation, retry.original.ID, current.ID, m.provider.ID(), retry.original.activation).Scan(&switched)
+		m.provider.ID(), activation, retry.original.ID, current.ID, reason, m.provider.ID(), retry.original.activation).Scan(&switched)
 	if err != nil || switched.Before(retry.started) {
 		return ErrUsageDiscarded
 	}
 	previous, err := m.lookupID(tx, retry.original.ID)
-	if err != nil || previous.canLaunch() != nil || !previous.relayLoginValid(m.provider, now) || previous.familyHeld(previous.PrimaryFamily(), now) ||
-		!hmac.Equal(previous.digest, retry.original.digest) || previous.Relay == nil ||
+	if err != nil || previous.canLaunch() != nil || previous.familyHeld(previous.PrimaryFamily(), now) ||
+		!hmac.Equal(previous.digest, retry.original.digest) {
+		return ErrUsageDiscarded
+	}
+	if retry.auth {
+		// Expiry is a valid reason for authentication failover.
+		if !previous.authRejected() {
+			return ErrUsageDiscarded
+		}
+	} else if !previous.relayLoginValid(m.provider, now) || previous.Relay == nil ||
 		previous.Relay.Health != RelayQuotaExhausted || previous.Relay.HTTPStatus != 429 || !previous.relayWaiting(now) {
 		return ErrUsageDiscarded
 	}

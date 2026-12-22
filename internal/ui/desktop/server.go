@@ -94,7 +94,7 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Only the one-time window handoff runs setup. Dashboard refreshes,
 		// browser reloads and web actions cannot trigger another install.
 		reply := map[string]string{"session": token}
-		if notice := b.startupNotice(r.Context()); notice != "" {
+		if notice := startupNotice(r.Context(), b.run); notice != "" {
 			reply["shell_notice"] = notice
 		}
 		json.NewEncoder(w).Encode(reply)

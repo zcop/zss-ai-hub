@@ -11,6 +11,7 @@ import (
 type nativeWindowSnapshot struct {
 	Accounts        []nativeAccount `json:"accounts"`
 	MonitorStatus   string          `json:"monitor_status"`
+	MonitorError    string          `json:"monitor_error"`
 	RelayStatus     string          `json:"relay_status"`
 	RelayClients    int             `json:"relay_clients"`
 	SwitchSupported bool            `json:"switch_supported"`

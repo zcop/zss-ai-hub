@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -38,12 +39,12 @@ var (
 	validID   = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 )
 
-func (b *bridge) startupNotice(ctx context.Context) string {
+func startupNotice(ctx context.Context, run func(context.Context, []string) ([]byte, error)) string {
 	var setup struct {
 		Initialized bool   `json:"initialized"`
 		ShellNotice string `json:"shell_notice"`
 	}
-	result, err := b.run(ctx, []string{"init"})
+	result, err := run(ctx, []string{"init"})
 	if err != nil || json.Unmarshal(result, &setup) != nil || !setup.Initialized {
 		return "Could not verify startup settings. Run zai doctor to check the installation."
 	}
@@ -92,7 +93,7 @@ func (a action) arguments() []string {
 		if a.Provider != "codex" {
 			return nil
 		}
-		return []string{"usage", "codex", "--start-weekly", "--json"}
+		return []string{"usage", "codex", "--start-weekly"}
 	case "history":
 		return []string{"switch", a.Provider, "--history"}
 	case "start", "stop":
@@ -221,15 +222,29 @@ func (o *output) Write(p []byte) (int, error) {
 }
 
 func command(ctx context.Context, executable string, args []string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 100*time.Second)
-	defer cancel()
+	// Weekly starts run one bounded ping and verification per eligible
+	// account. A single per-command timeout can interrupt a healthy batch.
+	weekly := len(args) == 3 && args[0] == "usage" && args[1] == "codex" && args[2] == "--start-weekly"
+	if !weekly {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 100*time.Second)
+		defer cancel()
+	}
 	cmd := exec.CommandContext(ctx, executable, append(args, "--json")...)
 	configureCommand(cmd)
+	if weekly {
+		// Let the manager release the active profile's lease and stop
+		// its provider subprocess before the CLI exits.
+		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	}
 	cmd.WaitDelay = 2 * time.Second
 	var stdout output
 	cmd.Stdout = &stdout
 	// Never relay provider stderr, terminal prompts or non-JSON output.
 	if err := cmd.Run(); err != nil || !json.Valid(stdout.data.Bytes()) {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errors.New("ZAI command failed")
 	}
 	return stdout.data.Bytes(), nil

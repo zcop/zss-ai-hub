@@ -28,7 +28,7 @@ func runDesktop(ctx context.Context, cli string) error {
 		return signInCommand(ctx, cli, args)
 	}
 	go func() {
-		ui.start(action{Action: "snapshot"})
+		ui.initialize()
 		var ops op.Ops
 		for {
 			switch e := w.Event().(type) {

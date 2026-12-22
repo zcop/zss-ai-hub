@@ -75,7 +75,7 @@ func (d *dashboard) featureView() string {
 	var lines []string
 	for i, name := range featureNames {
 		if name == "weekly-start" {
-			name += "  (ping full 5h profiles)"
+			name += "  (ping full 5h + weekly)"
 		}
 		if name == "auto-start" {
 			name += "  (HTTPS relay + monitor)"

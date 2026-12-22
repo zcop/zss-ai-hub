@@ -11,12 +11,14 @@ import (
 	"time"
 
 	"zss.local/zai/internal/manager/provider"
+	"zss.local/zai/internal/proxy"
 )
 
 var errConcurrentChange = errors.New("profile or credentials changed during sign-in, retry re-login")
 var errIdentityMismatch = errors.New("sign in with the original account saved for this profile")
 var ErrRenewedRestartFailed = errors.New("credential renewed, but the provider could not restart")
 var ErrRenewalBlocked = errors.New("could not safely pause the provider for re-login")
+var ErrSignInRouteChanged = errors.New("profile route changed during sign-in, retry re-login")
 
 // Relogin stages a new sign-in away from the original home. No transaction,
 // provider lock or daemon pause spans the interactive part of this operation.
@@ -95,28 +97,33 @@ func (m *Manager) relogin(ctx context.Context, r record, deviceAuth bool, termin
 	// explicit routed sign-in path, so use the selected endpoint instead of
 	// failing before its browser callback can be created. A direct fallback is
 	// deliberately rejected to preserve the profile's kill-switch policy.
-	route, err := m.proxyRoute(ctx, m.db, r.ID)
+	route, err := m.ProxyRoute(ctx, r.ID)
 	if err != nil {
 		return err
 	}
+	if route.DirectFallback {
+		return proxy.ErrProxyUnavailable
+	}
+	signIn := adapter.Login
 	if route.Proxy != nil {
 		proxied, ok := adapter.(provider.ProxiedSignIn)
 		if !ok {
 			return errors.New("this provider cannot perform re-login through the assigned proxy")
 		}
-		return m.reloginWithAdapter(ctx, r, deviceAuth, terminal, adapter, proxied.LoginWithProxy, route.Proxy.URL)
+		proxyURL, err := route.Proxy.NativeURL()
+		if err != nil {
+			return err
+		}
+		signIn = func(ctx context.Context, home string, deviceAuth bool, terminal provider.Terminal) error {
+			return proxied.LoginWithProxy(ctx, home, deviceAuth, terminal, proxyURL)
+		}
 	}
-	if err := m.allowNativeNetwork(ctx, m.db, r.ID); err != nil {
-		return err
-	}
-	return m.reloginWithAdapter(ctx, r, deviceAuth, terminal, adapter, func(ctx context.Context, home string, deviceAuth bool, terminal provider.Terminal, _ string) error {
-		return adapter.Login(ctx, home, deviceAuth, terminal)
-	}, "")
+	return m.reloginWithAdapter(ctx, r, deviceAuth, terminal, adapter, signIn, route)
 }
 
-type signInFunc func(context.Context, string, bool, provider.Terminal, string) error
+type signInFunc func(context.Context, string, bool, provider.Terminal) error
 
-func (m *Manager) reloginWithAdapter(ctx context.Context, r record, deviceAuth bool, terminal Terminal, adapter provider.Renewal, signIn signInFunc, proxyURL string) error {
+func (m *Manager) reloginWithAdapter(ctx context.Context, r record, deviceAuth bool, terminal Terminal, adapter provider.Renewal, signIn signInFunc, route proxy.Route) error {
 	previous, err := m.currentCredential(r)
 	if err != nil {
 		return err
@@ -132,7 +139,10 @@ func (m *Manager) reloginWithAdapter(ctx context.Context, r record, deviceAuth b
 		return err
 	}
 	defer os.RemoveAll(staging)
-	if err := signIn(ctx, staging, deviceAuth, terminal, proxyURL); err != nil {
+	if current, err := m.proxyRouteCurrent(ctx, m.db, route); err != nil || !current {
+		return proxy.ErrProxyUnavailable
+	}
+	if err := signIn(ctx, staging, deviceAuth, terminal); err != nil {
 		return err
 	}
 	fresh, err := m.currentCredential(m.newRecord(r.Name, staging))
@@ -170,7 +180,7 @@ func (m *Manager) reloginWithAdapter(ctx context.Context, r record, deviceAuth b
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return m.applyRenewal(ctx, adapter, r, previous, replacement, m.readInstallationID(staging))
+	return m.applyRenewal(ctx, adapter, r, previous, replacement, m.readInstallationID(staging), route)
 }
 
 func (m *Manager) matches(r record, info CredentialInfo) bool {
@@ -206,7 +216,7 @@ func (m *Manager) unchanged(r record, previous []byte) error {
 
 // Serialize the final check and swap with other manager writes. The client also
 // coordinates its own writers using a separate per-home credential lock.
-func (m *Manager) applyRenewal(ctx context.Context, adapter provider.Renewal, original record, previous, replacement []byte, installationID string) (result error) {
+func (m *Manager) applyRenewal(ctx context.Context, adapter provider.Renewal, original record, previous, replacement []byte, installationID string, route proxy.Route) (result error) {
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -222,6 +232,9 @@ func (m *Manager) applyRenewal(ctx context.Context, adapter provider.Renewal, or
 	if r.ID != original.ID || r.home != original.home || r.credential != original.credential ||
 		r.AuthMode != original.AuthMode || !hmac.Equal(r.identity, original.identity) {
 		return errConcurrentChange
+	}
+	if current, err := m.proxyRouteCurrent(ctx, tx, route); err != nil || !current {
+		return ErrSignInRouteChanged
 	}
 	if r.busy(time.Now()) {
 		return ErrProfileBusy

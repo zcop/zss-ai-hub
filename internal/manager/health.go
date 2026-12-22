@@ -40,7 +40,7 @@ func (p Profile) health(now time.Time) string {
 		return "refresh_needed"
 	case p.Live == nil || p.Quota == nil:
 		return "pending"
-	case !p.Live.NextCheckAt.After(now):
+	case !p.freshQuota(now):
 		return "stale"
 	case p.Quota.Selection.Exhausted:
 		return "depleted"
@@ -49,6 +49,14 @@ func (p Profile) health(now time.Time) string {
 	default:
 		return "ready"
 	}
+}
+
+// Every route needs a quota snapshot from the same live check. A clock
+// rollback can make even a matching pair of observations untrustworthy.
+func (p Profile) freshQuota(now time.Time) bool {
+	return p.Live != nil && p.Quota != nil && !p.Quota.ObservedAt.IsZero() &&
+		!p.Quota.ObservedAt.After(now) && p.Live.CheckedAt.Equal(p.Quota.ObservedAt) &&
+		p.Live.NextCheckAt.After(now)
 }
 
 func (p Profile) hasCurrentWeeklyDepletion(now time.Time) bool {

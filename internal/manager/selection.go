@@ -264,12 +264,13 @@ func rankStandby(records []record, current, strategy string, quota func(record) 
 		if !eligible {
 			continue
 		}
-		weekly, weeklyReset := q.WeeklyRemaining, q.WeeklyResetAt
-		if weekly == nil {
-			weekly, weeklyReset = weeklySelectionBalance(r)
+		// Only the requested family can supply ranking evidence. Some
+		// providers use the minimum of both windows for eligibility.
+		if q.ShortRemaining != nil {
+			q.Remaining = q.ShortRemaining
 		}
-		weeklyKnown = weeklyKnown || weekly != nil
-		candidates = append(candidates, standbyCandidate{i, q, weekly, weeklyReset})
+		weeklyKnown = weeklyKnown || q.WeeklyRemaining != nil
+		candidates = append(candidates, standbyCandidate{i, q})
 	}
 	if len(candidates) == 0 {
 		return -1
@@ -277,7 +278,7 @@ func rankStandby(records []record, current, strategy string, quota func(record) 
 	if weeklyKnown {
 		best := -1
 		for i, c := range candidates {
-			if c.weekly == nil {
+			if c.quota.WeeklyRemaining == nil {
 				continue
 			}
 			if best < 0 || smartWeeklyBetter(c, candidates[best]) {
@@ -292,37 +293,36 @@ func rankStandby(records []record, current, strategy string, quota func(record) 
 }
 
 type standbyCandidate struct {
-	index       int
-	quota       SelectionQuota
-	weekly      *float64
-	weeklyReset *time.Time
+	index int
+	quota SelectionQuota
 }
 
-func smartWeeklyBetter(candidate, current standbyCandidate) bool {
-	if current.weekly == nil || *candidate.weekly > *current.weekly {
+func smartWeeklyBetter(a, b standbyCandidate) bool {
+	candidate, current := a.quota, b.quota
+	if current.WeeklyRemaining == nil || *candidate.WeeklyRemaining > *current.WeeklyRemaining {
 		return true
 	}
-	if *candidate.weekly < *current.weekly {
+	if *candidate.WeeklyRemaining < *current.WeeklyRemaining {
 		return false
 	}
-	if candidate.quota.Remaining != nil && (current.quota.Remaining == nil || *candidate.quota.Remaining > *current.quota.Remaining) {
+	if candidate.Remaining != nil && (current.Remaining == nil || *candidate.Remaining > *current.Remaining) {
 		return true
 	}
-	if candidate.quota.Remaining == nil || current.quota.Remaining == nil || *candidate.quota.Remaining != *current.quota.Remaining {
+	if candidate.Remaining == nil || current.Remaining == nil || *candidate.Remaining != *current.Remaining {
 		return false
 	}
-	if candidate.weeklyReset != nil || current.weeklyReset != nil {
-		if candidate.weeklyReset == nil {
+	if candidate.WeeklyResetAt != nil || current.WeeklyResetAt != nil {
+		if candidate.WeeklyResetAt == nil {
 			return false
 		}
-		if current.weeklyReset == nil || candidate.weeklyReset.Before(*current.weeklyReset) {
+		if current.WeeklyResetAt == nil || candidate.WeeklyResetAt.Before(*current.WeeklyResetAt) {
 			return true
 		}
-		if !candidate.weeklyReset.Equal(*current.weeklyReset) {
+		if !candidate.WeeklyResetAt.Equal(*current.WeeklyResetAt) {
 			return false
 		}
 	}
-	return candidate.index < current.index
+	return a.index < b.index
 }
 
 func rankSmartShort(candidates []standbyCandidate) int {
@@ -348,29 +348,4 @@ func rankSmartShort(candidates []standbyCandidate) int {
 		}
 	}
 	return candidates[best].index
-}
-
-func weeklySelectionBalance(r record) (*float64, *time.Time) {
-	if r.Quota == nil {
-		return nil, nil
-	}
-	if r.Quota.Selection.WeeklyRemaining != nil {
-		return r.Quota.Selection.WeeklyRemaining, r.Quota.Selection.WeeklyResetAt
-	}
-	var balance *float64
-	var reset *time.Time
-	for _, window := range r.Quota.Windows {
-		if window.Pool != r.PrimaryFamily() || window.Window != "weekly" || window.RemainingPercent == nil {
-			continue
-		}
-		if balance == nil || *window.RemainingPercent < *balance {
-			value := *window.RemainingPercent
-			balance = &value
-		}
-		if window.ResetAt != nil && (reset == nil || window.ResetAt.Before(*reset)) {
-			value := *window.ResetAt
-			reset = &value
-		}
-	}
-	return balance, reset
 }

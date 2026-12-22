@@ -69,7 +69,7 @@ func (d *dashboard) confirmView() string {
 	title, note := "", ""
 	switch v.action {
 	case startWeekly:
-		title, note = "Start weekly windows", "Sends one small isolated Codex ping to each eligible full-balance profile. This consumes a small amount of quota."
+		title, note = "Start weekly windows", "Send a small Codex ping to profiles with 100% in both windows and no weekly reset. This uses quota."
 	case 'B':
 		title, note = "Disable profile", "Removes it from rotation and scheduled checks. Disabling the active profile clears its selection."
 	case 'b':
@@ -171,18 +171,20 @@ func (d *dashboard) confirmKey(key byte) operation {
 			if err != nil {
 				return "Could not start weekly windows."
 			}
-			started, skipped := 0, 0
+			if len(report.Results) == 0 {
+				return "No full profile needs a weekly start."
+			}
+			counts := make(map[string]int)
 			for _, item := range report.Results {
-				if item.Outcome == "started" {
-					started++
-				} else {
-					skipped++
+				counts[item.Outcome]++
+			}
+			var summary []string
+			for _, outcome := range []string{"failed", "unverified", "started", "skipped"} {
+				if counts[outcome] > 0 {
+					summary = append(summary, fmt.Sprintf("%d %s", counts[outcome], outcome))
 				}
 			}
-			if len(report.Results) == 0 {
-				return "No idle full-balance profile needs a weekly start."
-			}
-			return fmt.Sprintf("Weekly windows started for %d profile(s); %d skipped.", started, skipped)
+			return "Weekly windows  " + strings.Join(summary, ", ")
 		}
 	}
 	switch action {

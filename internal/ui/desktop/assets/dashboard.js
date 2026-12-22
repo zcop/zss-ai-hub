@@ -63,7 +63,8 @@ function providerStatus(provider, pol, event) {
   const current = profiles.find((p) => p.active);
   const next = profiles.find((p) => p.next);
   const count = profiles.filter((p) => p.eligible).length;
-  const mode = pol ? [title(pol.mode), title(pol.strategy)].join(" · ") : "Policy unknown";
+  const strategy = pol?.strategy === "round-robin" ? "flat" : pol?.strategy;
+  const mode = pol ? [title(pol.mode), title(strategy)].join(" · ") : "Policy unknown";
   return `<div class="pool-status" data-provider="${provider}">
     <strong class="pool-name">${icon(provider === "antigravity" ? "agy" : "codex")}${providerName({ provider })}</strong>
     <div class="rotation"><span>Active</span>${jumpName(current, "current")}${icon("arrow")}<span>Next</span>${jumpName(next, "next")}</div>

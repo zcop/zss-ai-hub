@@ -15,17 +15,25 @@ func (m *Manager) switchAfterRelayError(ctx context.Context, tx *sql.Tx, target 
 	if err != nil {
 		return errors.Join(err, tx.Commit())
 	}
-	reason, triggered := m.automaticTrigger(current, policy, time.Now(), true)
-	if !triggered || reason != "refresh_failures" || !m.relayActive() {
+	now := time.Now()
+	reason, triggered := m.automaticTrigger(current, policy, now, true)
+	if !triggered || !m.relayActive() {
+		return tx.Commit()
+	}
+	if current.Relay.Health == RelayQuotaExhausted {
+		if reason != "quota" || !target.AllowsQuotaRetry() || current.familyHeld(current.PrimaryFamily(), now) {
+			return tx.Commit()
+		}
+	} else if reason != "refresh_failures" {
 		return tx.Commit()
 	}
 	// A workspace lookup may fail before the grant has a bound route.
 	// Respect both the admission policy and the current assignment.
-	requireProxy, err := m.standbyNeedsProxy(ctx, tx, current.ID, policy)
+	requireProxy, err := m.retryNeedsProxy(ctx, tx, target, policy)
 	if err != nil {
 		return errors.Join(err, tx.Commit())
 	}
-	next, err := m.chooseRelayStandby(ctx, tx, current, policy, requireProxy || target.standbyNeedsProxy(policy))
+	next, err := m.chooseRelayStandby(ctx, tx, current, policy, requireProxy)
 	if err != nil || next.ID == "" {
 		return errors.Join(err, tx.Commit())
 	}

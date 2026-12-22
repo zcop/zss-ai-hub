@@ -37,6 +37,13 @@ func (r record) scheduledCheckAt(now time.Time) time.Time {
 	if r.Live == nil {
 		return time.Time{}
 	}
+	// Check again after a clock rollback without bypassing Retry-After.
+	if r.Live.CheckedAt.After(now) {
+		if retry := r.Live.RetryAt; retry != nil && retry.After(now) {
+			return *retry
+		}
+		return now
+	}
 	next := r.Live.NextCheckAt
 	reset := r.weeklyDeferral(now)
 	if reset.IsZero() {
@@ -64,6 +71,7 @@ func (m *Manager) dueProfile(ctx context.Context, tx *sql.Tx, now time.Time) (re
 		AND p.enabled=1 AND p.removed_at IS NULL
 		AND (p.cooldown_until IS NULL OR julianday(p.cooldown_until)<=julianday(?))
 		AND (l.next_check_at IS NULL OR julianday(l.next_check_at)<=julianday(?)
+			OR julianday(l.checked_at)>julianday(?)
 			OR (l.health='ready' AND julianday(l.checked_at)<=julianday(hint.value)))
 		AND (j.expires_at IS NULL OR julianday(j.expires_at)<=julianday(?))
 		ORDER BY CASE
@@ -71,7 +79,7 @@ func (m *Manager) dueProfile(ctx context.Context, tx *sql.Tx, now time.Time) (re
 				(l.checked_at IS NULL OR julianday(l.checked_at)<=julianday(?,'-1 minute')) THEN 0
 			WHEN l.checked_at=rc.checked_at AND julianday(l.next_check_at)<julianday(l.checked_at,'+1 minute') THEN 1
 			ELSE 2 END,
-			julianday(l.next_check_at), a.profile_id IS NULL, p.name`, m.provider.ID(), now, now, now, now)
+			julianday(l.next_check_at), a.profile_id IS NULL, p.name`, m.provider.ID(), now, now, now, now, now)
 	if err != nil {
 		return record{}, err
 	}

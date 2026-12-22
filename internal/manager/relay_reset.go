@@ -71,7 +71,11 @@ func (m *Manager) refreshRelayStandbys(ctx context.Context, target RelayBinding,
 		if err != nil || policy != reset.policy || !m.resetStandbyDue(r, time.Now()) {
 			return ErrUsageDiscarded
 		}
-		usable, err := m.proxyStandbyEligible(ctx, tx, r.ID, true, target.standbyNeedsProxy(policy))
+		requireProxy, err := m.retryNeedsProxy(ctx, tx, target, policy)
+		if err != nil {
+			return err
+		}
+		usable, err := m.proxyStandbyEligible(ctx, tx, r.ID, true, requireProxy)
 		if err != nil || !usable {
 			return ErrUsageDiscarded
 		}

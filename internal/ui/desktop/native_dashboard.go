@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gioui.org/io/key"
@@ -49,6 +50,10 @@ type nativeUI struct {
 	invalidate           func()
 	data                 nativeWindowSnapshot
 	result               chan dashboardUpdate
+	poll                 chan dashboardUpdate
+	nextPoll             time.Time
+	stale                bool
+	startup              string
 	busy, err            string
 	selected             profileRef
 	visible              []*nativeAccount
@@ -69,8 +74,21 @@ type dashboardUpdate struct {
 	data                 nativeWindowSnapshot
 	proxy                *nativeProxySnapshot
 	err                  error
+	weekly, startup      string
 	focus                profileRef
 	accountAction, saved bool
+}
+
+func (ui *nativeUI) initialize() {
+	ui.busy = "Loading profiles…"
+	go func() {
+		notice := startupNotice(ui.ctx, ui.run)
+		data, err := ui.readDashboard()
+		if err != nil {
+			err = errors.New("Could not load the profile list. Check the ZAI installation and refresh.")
+		}
+		ui.sendUpdate(dashboardUpdate{data: data, err: err, startup: notice})
+	}()
 }
 
 func newNativeUI(ctx context.Context, cli string) *nativeUI {
@@ -98,6 +116,8 @@ func (ui *nativeUI) start(a action) {
 		return
 	}
 	ui.err = ""
+	ui.poll = nil
+	ui.startup = ""
 	switch a.Action {
 	case "snapshot":
 		ui.busy = "Refreshing…"
@@ -105,8 +125,6 @@ func (ui *nativeUI) start(a action) {
 		ui.busy = "Checking usage…"
 	case "next":
 		ui.busy = "Switching…"
-	case "start-weekly":
-		ui.busy = "Starting weekly windows…"
 	case "proxy-overview":
 		ui.busy = "Loading proxies…"
 	case "proxy-check":
@@ -120,7 +138,7 @@ func (ui *nativeUI) start(a action) {
 	}
 	go func() {
 		var update dashboardUpdate
-		if a.Action != "snapshot" {
+		if a.Action != "snapshot" && a.Action != "proxy-overview" {
 			if _, err := ui.run(ui.ctx, args); err != nil {
 				update.err = errors.New((accountRequest{kind: a.Action}).failure(err))
 			} else if a.Action == "next" {
@@ -132,8 +150,7 @@ func (ui *nativeUI) start(a action) {
 			return
 		}
 		var err error
-		proxyAction := a.Action == "proxy-overview" || a.Action == "proxy-check" || a.Action == "proxy-check-all" || a.Action == "proxy-fallback"
-		if proxyAction {
+		if strings.HasPrefix(a.Action, "proxy-") {
 			var proxyData nativeProxySnapshot
 			proxyData, err = ui.readProxyManager()
 			if err == nil {
@@ -143,7 +160,7 @@ func (ui *nativeUI) start(a action) {
 			update.data, err = ui.readDashboard()
 		}
 		if err != nil {
-			update.err = errors.New("Could not read ZAI data. Check zai.exe and refresh.")
+			update.err = errors.New("Could not read ZAI data. Check the ZAI installation and refresh.")
 		}
 		ui.sendUpdate(update)
 	}()
@@ -151,18 +168,21 @@ func (ui *nativeUI) start(a action) {
 
 func (ui *nativeUI) applyUpdate(update dashboardUpdate) {
 	ui.busy, ui.err = "", ""
+	ui.stale = false
+	ui.nextPoll = time.Time{}
+	ui.startup = update.startup
 	if update.err != nil {
 		ui.err = update.err.Error()
 	}
 	if update.accountAction {
 		ui.finishAccount(update)
 	}
-	if update.proxy != nil {
-		if ui.proxy != nil {
-			ui.proxy.data = *update.proxy
-			ui.proxy.err = ""
-		}
-		return
+	ui.applySnapshot(update)
+}
+
+func (ui *nativeUI) applySnapshot(update dashboardUpdate) {
+	if update.proxy != nil && ui.proxy != nil {
+		ui.proxy.replace(*update.proxy)
 	}
 	if update.data.Accounts == nil {
 		return
@@ -213,7 +233,7 @@ func (ui *nativeUI) handleClicks(gtx layout.Context) {
 	if ui.accountInput(gtx) {
 		return
 	}
-	if ui.busy == "" && (ui.proxyOpen.Clicked(gtx) || pressed(gtx, "P", 0)) {
+	if ui.busy == "" && (ui.proxyOpen.Clicked(gtx) || !gtx.Focused(&ui.filter) && pressed(gtx, "P", 0)) {
 		ui.openProxyManager()
 		return
 	}
@@ -256,6 +276,7 @@ func (ui *nativeUI) frame(gtx layout.Context) {
 		ui.applyUpdate(update)
 	default:
 	}
+	ui.pollCached(gtx)
 	if ui.accounts.dialog != nil || ui.accounts.menu != nil {
 		defer ui.accountOverlay(gtx)
 		gtx = gtx.Disabled()
@@ -280,6 +301,16 @@ func (ui *nativeUI) dashboard(gtx layout.Context) layout.Dimensions {
 	if ui.err != "" {
 		children = append(children, layout.Rigid(ui.label(ui.err, 13, ui.red)))
 	}
+	if ui.startup != "" {
+		children = append(children, layout.Rigid(ui.label(ui.startup, 13, ui.muted)))
+	}
+	if ui.data.MonitorError != "" {
+		children = append(children, layout.Rigid(ui.label(ui.data.MonitorError, 13, ui.orange)))
+	}
+	if ui.accounts.weekly != "" && gtx.Now.Before(ui.accounts.noticeUntil) {
+		gtx.Execute(op.InvalidateCmd{At: ui.accounts.noticeUntil})
+		children = append(children, layout.Rigid(ui.label(ui.accounts.weekly, 13, ui.theme.Fg)))
+	}
 	if len(ui.data.Accounts) > 0 {
 		children = append(children, layout.Rigid(ui.providers))
 	}
@@ -293,6 +324,10 @@ func (ui *nativeUI) header(gtx layout.Context) layout.Dimensions {
 		if state == "running" {
 			tone = ui.green
 		}
+		if name == "Monitor" && ui.data.MonitorError != "" {
+			state += " · error"
+			tone = ui.orange
+		}
 		if state == "error" {
 			tone = ui.red
 		}
@@ -305,6 +340,12 @@ func (ui *nativeUI) header(gtx layout.Context) layout.Dimensions {
 		traffic := ""
 		if ui.data.RelayStatus == "running" && gtx.Constraints.Max.X >= gtx.Dp(900) {
 			traffic = fmt.Sprintf("%d clients   %d requests", ui.data.RelayClients, ui.data.RelayRequests)
+		}
+		if ui.stale {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(ui.brand),
+				layout.Flexed(1, align(layout.E, ui.label("Refresh failed · showing cached data", 13, ui.orange))),
+			)
 		}
 		if ui.data.MonitorStatus == "unsupported" && ui.data.RelayStatus == "unsupported" {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,

@@ -19,17 +19,6 @@ func (m *Manager) MonitorRefresh(ctx context.Context) (bool, error) {
 	if err != nil {
 		return ran, err
 	}
-	if _, supported := m.provider.(provider.WeeklyWindowStarter); supported {
-		features, err := m.Features(ctx)
-		if err != nil {
-			return ran, err
-		}
-		if features.WeeklyStart {
-			if _, err := m.StartWeeklyWindows(ctx); err != nil {
-				return ran, err
-			}
-		}
-	}
 	if m.pendingWorkerSelection.Swap(false) {
 		features, err := m.Features(ctx)
 		if err != nil {
@@ -47,13 +36,25 @@ func (m *Manager) MonitorRefresh(ctx context.Context) (bool, error) {
 		WHERE l.consecutive_failures>0 AND p.provider=? AND p.enabled=1 AND p.removed_at IS NULL
 		AND (p.cooldown_until IS NULL OR julianday(p.cooldown_until)<=julianday(?)))`,
 		m.provider.ID(), time.Now().UTC()).Scan(&unhealthy)
-	if err == nil && unhealthy {
+	if err != nil {
+		return ran, err
+	}
+	if unhealthy {
 		if _, worker := m.provider.(provider.Worker); !ran && !worker {
 			if err := m.recoverRelayQuota(ctx); err != nil {
 				return false, err
 			}
 		}
 		err = ErrUsageUnhealthy
+	}
+	// A weekly ping can take longer than a usage check. Run one on an
+	// otherwise idle tick, after recovering any blocked selection.
+	if !ran {
+		var startErr error
+		ran, startErr = m.monitorWeeklyStart(ctx)
+		if startErr != nil {
+			return ran, startErr
+		}
 	}
 	return ran, err
 }
@@ -71,20 +72,22 @@ func (m *Manager) recoverRelayQuota(ctx context.Context) error {
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(
 		SELECT 1 FROM active_profiles a JOIN relay_checks r ON r.profile_id=a.profile_id
 		JOIN live_checks l ON l.profile_id=a.profile_id AND l.checked_at=r.checked_at
-		WHERE a.provider=? AND r.health=? AND r.http_status=429
+		WHERE a.provider=? AND r.health=?
 		AND COALESCE((SELECT value FROM settings WHERE key='feature.auto-refresh'),'true')='true'
-		AND r.checked_at >= (SELECT switched_at FROM switch_history WHERE provider=a.provider ORDER BY id DESC LIMIT 1)
-		AND julianday(l.next_check_at)>julianday(?))`, m.provider.ID(), RelayQuotaExhausted, time.Now().UTC()).Scan(&blocked)
+		AND r.checked_at >= (SELECT switched_at FROM switch_history WHERE provider=a.provider ORDER BY id DESC LIMIT 1))`,
+		m.provider.ID(), RelayQuotaExhausted).Scan(&blocked)
 	if err != nil || !blocked || !m.relayActive() {
+		return err
+	}
+	// Stream limits have no HTTP failure status. Weekly depletion can
+	// outlast the retry delay. Use the same evidence as switch preview.
+	current, err := m.active(tx)
+	if err != nil || !current.relayQuotaBlocked(time.Now()) {
 		return err
 	}
 	// Avoid repeatedly inspecting credentials if the pool is still empty.
 	view, err := m.dashboardSnapshot(ctx, tx)
 	if err != nil || !view.Preview.Automatic || view.Preview.Reason != "quota" {
-		return err
-	}
-	current, err := m.active(tx)
-	if err != nil || !current.relayQuotaBlocked(time.Now()) {
 		return err
 	}
 	_, err = m.applySwitchEvaluation(ctx, tx, current, view.Preview.Policy, true, SwitchOptions{}, WatchTarget{})

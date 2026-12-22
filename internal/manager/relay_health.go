@@ -18,7 +18,9 @@ type RelayBinding struct {
 	digest            []byte
 	activation        int64
 	quotaRetryAllowed bool
+	authRetryAllowed  bool
 	profileFailover   bool
+	proxyRequired     bool
 	egress            proxy.Route
 	limitReason       LimitReason
 	limitResetAt      *time.Time
@@ -26,13 +28,14 @@ type RelayBinding struct {
 
 func (g RelayGrant) Binding() RelayBinding {
 	return RelayBinding{ID: g.ProfileID, digest: g.digest, activation: g.activation, quotaRetryAllowed: g.quotaRetryAllowed,
-		profileFailover: g.profileFailover, egress: g.egress}
+		authRetryAllowed: g.authRetryAllowed, profileFailover: g.profileFailover,
+		proxyRequired: g.egress.Proxy != nil || g.egress.DirectFallback, egress: g.egress}
 }
 
 // A request admitted under strict routing keeps that protection even if
 // policy changes before the upstream responds. Tightening policy is immediate.
 func (b RelayBinding) standbyNeedsProxy(policy SwitchPolicy) bool {
-	return b.egress.Proxy != nil && (!b.profileFailover || policy.ProxyFailover != ProxyFailoverProfile)
+	return b.proxyRequired && (!b.profileFailover || policy.ProxyFailover != ProxyFailoverProfile)
 }
 func (RelayBinding) String() string   { return "[private relay binding]" }
 func (RelayBinding) GoString() string { return "[private relay binding]" }
@@ -141,7 +144,10 @@ func (m *Manager) recordRelay(ctx context.Context, target RelayBinding, result U
 	if err := saveRelayResult(tx, &r, result); err != nil {
 		return err
 	}
-	if !started.IsZero() && r.Relay.needsRecheck() {
+	// A quota error inside a stream cannot be replayed. Select the standby
+	// now so the next user turn does not have to wait for a monitor tick.
+	streamLimit := result.Health == RelayQuotaExhausted && result.HTTPStatus == 0
+	if !started.IsZero() && (r.Relay.needsRecheck() || streamLimit) {
 		return m.switchAfterRelayError(ctx, tx, target, r)
 	}
 	return tx.Commit()
@@ -156,6 +162,18 @@ func (b RelayBinding) accepts(r record, activation int64, started time.Time) boo
 
 func saveRelayResult(tx *sql.Tx, r *record, result UsageResult) error {
 	now := time.Now().UTC()
+	if result.Health == "ok" {
+		// Only reset failures written by the previous relay observation.
+		// A successful model response supplies no fresh quota or login check.
+		if r.Live != nil && r.Live.ConsecutiveFailures > 0 && r.Relay != nil &&
+			r.Live.CheckedAt.Equal(r.Relay.CheckedAt) {
+			if _, err := tx.Exec("UPDATE live_checks SET consecutive_failures=0 WHERE profile_id=?", r.ID); err != nil {
+				return err
+			}
+			r.Live.ConsecutiveFailures = 0
+		}
+		return saveRelay(tx, r, result, now)
+	}
 	// A burst of failures must not keep moving the first check into the
 	// future. A later provider Retry-After is still applied by storeUsage.
 	recheck := now.Add(5 * time.Second)
@@ -165,21 +183,18 @@ func saveRelayResult(tx *sql.Tx, r *record, result UsageResult) error {
 	if err := saveRelay(tx, r, result, now); err != nil {
 		return err
 	}
-	if result.Health != "ok" {
-		// Preserve the existing live health and retry schedule. The relay
-		// observation carries the more specific evidence for quota policy.
-		if result.Health == RelayQuotaExhausted {
-			result.Health = "rate_limited"
-		}
-		if r.Live != nil && r.Live.RetryAt != nil && (result.RetryAt == nil || r.Live.RetryAt.After(*result.RetryAt)) {
-			result.RetryAt = r.Live.RetryAt
-		}
-		if r.Relay.needsRecheck() {
-			return storeUsage(tx, nil, r, result, now, recheck)
-		}
-		return saveUsage(tx, nil, r, result, now)
+	// Preserve the existing live health and retry schedule. The relay
+	// observation carries the more specific evidence for quota policy.
+	if result.Health == RelayQuotaExhausted {
+		result.Health = "rate_limited"
 	}
-	return nil
+	if r.Live != nil && r.Live.RetryAt != nil && (result.RetryAt == nil || r.Live.RetryAt.After(*result.RetryAt)) {
+		result.RetryAt = r.Live.RetryAt
+	}
+	if r.Relay.needsRecheck() {
+		return storeUsage(tx, nil, r, result, now, recheck)
+	}
+	return saveUsage(tx, nil, r, result, now)
 }
 
 func (c *RelayCheck) needsRecheck() bool {

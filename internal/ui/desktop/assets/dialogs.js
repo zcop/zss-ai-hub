@@ -129,7 +129,6 @@ function editPolicy() {
  <label>Strategy<select name="strategy">${options([
    ["flat", "Sequential profile list (flat)"],
    ["smart", "Equalize weekly quota (smart)"],
-   ["round-robin", "Sequential profile list (legacy round-robin)"],
  ])}</select></label>
  ${thresholds}
  ${
@@ -152,7 +151,7 @@ function editPolicy() {
     ),
   );
   $('select[name="mode"]').value = p.mode;
-  $('select[name="strategy"]').value = p.strategy;
+  $('select[name="strategy"]').value = p.strategy === "round-robin" ? "flat" : p.strategy;
   if (routes && !agy) $('select[name="fallback"]').value = p.family_fallback;
   if (daemonPolicy) $('select[name="daemonPolicy"]').value = p.daemon_policy;
   $('select[name="quota"]').value = quota;

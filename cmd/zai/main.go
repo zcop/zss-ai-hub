@@ -74,6 +74,7 @@ func quietRead(args []string) bool {
 		}
 	}
 	return len(args) > 0 && args[0] == "_codex" ||
+		slices.Equal(args, []string{"proxy", "overview", "--json"}) ||
 		len(args) == 3 && args[0] == "accounts" &&
 			(args[1] == "--dashboard" && args[2] == "--json" || args[1] == "--json" && args[2] == "--dashboard") ||
 		len(args) >= 3 && args[0] == "import" && args[1] == "codex" && args[2] == "--manager"

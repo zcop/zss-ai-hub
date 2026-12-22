@@ -14,13 +14,18 @@ import (
 // usage lease and asks the client to refresh the same profile's own session.
 func (m *Manager) RetryRelayAuth(ctx context.Context, rejected RelayGrant, started time.Time) (RelayGrant, error) {
 	target := rejected.Binding()
-	if target.ID == "" || len(target.digest) == 0 || started.IsZero() || started.After(time.Now()) {
+	if !target.validRequestStart(started) {
 		return RelayGrant{}, ErrUsageDiscarded
 	}
 	refresher, renewable := m.provider.(provider.SessionRefresher)
 	adapter, routable := m.provider.(provider.Relay)
-	if !renewable || !routable {
+	if !routable {
 		return RelayGrant{}, errors.New("relay login renewal is unsupported")
+	}
+	// Native renewal has no routed transport. A proxied rejection can
+	// still select an eligible standby without launching a direct client.
+	if target.proxyRequired || !renewable {
+		return m.failoverRelayAuth(ctx, target, started, true)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
@@ -39,6 +44,9 @@ func (m *Manager) RetryRelayAuth(ctx context.Context, rejected RelayGrant, start
 		}
 		return saveRelayResult(tx, &r, failure)
 	})
+	if errors.Is(err, errProxyNativeOperation) {
+		return m.failoverRelayAuth(ctx, target, started, true)
+	}
 	if err != nil {
 		return RelayGrant{}, err
 	}
@@ -50,8 +58,6 @@ func (m *Manager) RetryRelayAuth(ctx context.Context, rejected RelayGrant, start
 		return RelayGrant{}, ErrInvalidCredentials
 	}
 	if hmac.Equal(job.record.digest, target.digest) && m.jobActive(ctx, job) && m.unchanged(job.record, job.raw) == nil {
-		// A provider can commit a valid rotation and then lose the response.
-		// Recheck the file before deciding whether renewal succeeded.
 		// RefreshSession may report a lost response after it has already
 		// written the rotated credential. The snapshot below is authoritative.
 		_ = refresher.RefreshSession(ctx, job.record.home, job.raw)
@@ -59,19 +65,24 @@ func (m *Manager) RetryRelayAuth(ctx context.Context, rejected RelayGrant, start
 	r, raw, err := m.relayRenewalSnapshot(ctx, target, job)
 	if err != nil {
 		clearJob()
-		return m.failoverRelayAuth(ctx, target, started)
+		return m.failoverRelayAuth(ctx, target, started, false)
 	}
-	binding := RelayBinding{ID: r.ID, activation: target.activation, digest: r.digest}
+	binding := target
+	binding.digest = r.digest
+	binding.quotaRetryAllowed = false
 	grant, err := m.routeRelayGrant(ctx, adapter, r, raw, binding, nil)
 	if err != nil {
 		return RelayGrant{}, err
 	}
 	if grant.WorkspaceID != rejected.WorkspaceID || grant.AccessToken == "" || grant.AccessToken == rejected.AccessToken {
 		// A metadata-only change cannot make a rejected OAuth token valid.
-		_ = m.recordRelay(ctx, binding, failure, time.Now().UTC())
+		if err := m.recordRelay(ctx, binding, failure, time.Now().UTC()); err != nil {
+			return RelayGrant{}, err
+		}
 		clearJob()
-		return m.failoverRelayAuth(ctx, target, started)
+		return m.failoverRelayAuth(ctx, binding, started, false)
 	}
+	grant.renewed = true
 	return grant, nil
 }
 
@@ -80,7 +91,7 @@ func (m *Manager) RetryRelayAuth(ctx context.Context, rejected RelayGrant, start
 // invalid-auth reporting switch. A relay request already has provider
 // evidence, and retrying one healthy standby is safer than returning a local
 // 503 while leaving the rejected login active.
-func (m *Manager) failoverRelayAuth(ctx context.Context, target RelayBinding, started time.Time) (RelayGrant, error) {
+func (m *Manager) failoverRelayAuth(ctx context.Context, target RelayBinding, started time.Time, fresh bool) (RelayGrant, error) {
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return RelayGrant{}, err
@@ -91,22 +102,35 @@ func (m *Manager) failoverRelayAuth(ctx context.Context, target RelayBinding, st
 		return RelayGrant{}, err
 	}
 	activation, err := m.relayActivation(tx)
-	// The failed request is recorded before this method runs, so its Live and
-	// Relay timestamps can be newer than the request start. Verify the stable
-	// active binding instead of using accepts, which intentionally rejects any
-	// post-request observation for ordinary report paths.
 	if err != nil || current.ID != target.ID || !current.Active || !current.Enabled ||
 		target.activation != activation || len(target.digest) == 0 || !hmac.Equal(target.digest, current.digest) {
+		return RelayGrant{}, ErrUsageDiscarded
+	}
+	if fresh {
+		// Commit this rejection with the switch. If there is no retry the
+		// relay reports the original 401 through its ordinary terminal path.
+		if !target.accepts(current, activation, started) {
+			return RelayGrant{}, ErrUsageDiscarded
+		}
+		if err := saveRelayResult(tx, &current, UsageResult{Health: "auth_required", HTTPStatus: 401}); err != nil {
+			return RelayGrant{}, err
+		}
+	} else if !current.authRejected() {
 		return RelayGrant{}, ErrUsageDiscarded
 	}
 	policy, err := m.readPolicy(tx)
 	if err != nil {
 		return RelayGrant{}, err
 	}
-	if policy.Mode != "auto" || current.canLaunch() != nil || current.busy(time.Now()) {
+	if !target.authRetryAllowed || !m.relayActive() || policy.Mode != "auto" || current.canLaunch() != nil ||
+		current.busy(time.Now()) || current.familyHeld(current.PrimaryFamily(), time.Now()) {
 		return RelayGrant{}, ErrProfileUnavailable
 	}
-	next, err := m.chooseRelayStandby(ctx, tx, current, policy, target.standbyNeedsProxy(policy))
+	requireProxy, err := m.retryNeedsProxy(ctx, tx, target, policy)
+	if err != nil {
+		return RelayGrant{}, err
+	}
+	next, err := m.chooseRelayStandby(ctx, tx, current, policy, requireProxy)
 	if err != nil {
 		return RelayGrant{}, err
 	}
@@ -116,10 +140,13 @@ func (m *Manager) failoverRelayAuth(ctx context.Context, target RelayBinding, st
 	if err := m.activate(ctx, tx, &next, "auth_retry", activationOptions{requireReady: true, relayOnly: true, source: &current}); err != nil {
 		return RelayGrant{}, err
 	}
-	// activateRelay commits the transaction while preserving the relay lease.
-	// The auth path has its own binding checks. A quota retry descriptor would
-	// incorrectly require a relay_quota_retry history row here.
-	return m.relayGrant(ctx, nil)
+	return m.relayGrant(ctx, &relayRetry{original: target, started: started, id: next.ID, digest: next.digest,
+		policy: policy, auth: true, requireProxy: requireProxy})
+}
+
+func (r record) authRejected() bool {
+	return r.Live != nil && (r.Live.HTTPStatus == 401 || r.Live.Health == "auth_required" || r.Live.Health == "refresh_failed") &&
+		(r.Relay == nil || !r.Relay.CheckedAt.After(r.Live.CheckedAt))
 }
 
 func (m *Manager) relayRenewalSnapshot(ctx context.Context, target RelayBinding, job *usageJob) (record, []byte, error) {

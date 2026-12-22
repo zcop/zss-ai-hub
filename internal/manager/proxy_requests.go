@@ -2,6 +2,8 @@ package manager
 
 import (
 	"context"
+	"crypto/hmac"
+	"database/sql"
 	"errors"
 	"net/http"
 	"time"
@@ -38,6 +40,14 @@ func (m *Manager) standbyNeedsProxy(ctx context.Context, q rowQuerier, source st
 		return false, nil
 	}
 	return m.requiredProxy(ctx, q, source)
+}
+
+// A retry must honor both the route at admission and the current assignment.
+func (m *Manager) retryNeedsProxy(ctx context.Context, q rowQuerier, target RelayBinding, policy SwitchPolicy) (bool, error) {
+	if target.standbyNeedsProxy(policy) {
+		return true, nil
+	}
+	return m.standbyNeedsProxy(ctx, q, target.ID, policy)
 }
 
 func (m *Manager) proxyStandbyEligible(ctx context.Context, q rowQuerier, id string, relay, requireProxy bool) (bool, error) {
@@ -105,6 +115,10 @@ func (m *Manager) RoundTripRelayProxy(req *http.Request, grant RelayGrant) (*htt
 		closeProxyRequest(req)
 		return nil, proxy.ErrProxyUnavailable
 	}
+	if err := m.validateRetrySend(req.Context(), grant); err != nil {
+		closeProxyRequest(req)
+		return nil, err
+	}
 	return (profileTransport{m, grant.egress}).RoundTrip(req)
 }
 
@@ -114,17 +128,50 @@ func closeProxyRequest(req *http.Request) {
 	}
 }
 
+func (m *Manager) validateDirectRetry(ctx context.Context, q rowQuerier, retry *relayRetry) error {
+	policy, err := m.readPolicy(q)
+	if err != nil || policy != retry.policy || retry.requireProxy {
+		return proxy.ErrProxyUnavailable
+	}
+	if required, err := m.retryNeedsProxy(ctx, q, retry.original, policy); err != nil || required {
+		return proxy.ErrProxyUnavailable
+	}
+	return nil
+}
+
+// Rebuilding a large request can outlast its selection, login or policy.
+// Refuse to send a retry after a switch or a change to either credential.
+func (m *Manager) validateRetrySend(ctx context.Context, grant RelayGrant) error {
+	if grant.retry == nil && !grant.renewed {
+		return nil
+	}
+	tx, err := m.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return ErrUsageDiscarded
+	}
+	defer tx.Rollback()
+	if grant.retry != nil && grant.egress.Proxy == nil {
+		if err := m.validateDirectRetry(ctx, tx, grant.retry); err != nil {
+			return err
+		}
+	}
+	current, activation, err := m.relaySelection(tx, grant.retry)
+	if err != nil || activation != grant.activation || current.ID != grant.ProfileID ||
+		!hmac.Equal(current.digest, grant.digest) || grant.renewed && (!m.relayActive() || !current.relayLoginValid(m.provider, time.Now())) {
+		return ErrUsageDiscarded
+	}
+	if _, err := m.validatedSnapshot(current); err != nil {
+		return ErrUsageDiscarded
+	}
+	return nil
+}
+
 func (m *Manager) ValidateRelayDirect(ctx context.Context, grant RelayGrant) error {
 	if grant.ProfileID == "" || grant.egress.ProfileID != grant.ProfileID || grant.egress.Proxy != nil {
 		return proxy.ErrProxyUnavailable
 	}
-	if grant.directRetry {
-		// A large request may still be being rebuilt when the operator
-		// restores strict routing. Recheck before sending the retry.
-		policy, err := m.Policy()
-		if err != nil || policy.ProxyFailover != ProxyFailoverProfile || policy.Mode != "auto" || policy.QuotaPaused {
-			return proxy.ErrProxyUnavailable
-		}
+	if err := m.validateRetrySend(ctx, grant); err != nil {
+		return err
 	}
 	current, err := m.proxyRouteCurrent(ctx, m.db, grant.egress)
 	if err != nil || !current {

@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -20,9 +21,12 @@ func (Adapter) Login(ctx context.Context, home string, deviceAuth bool, terminal
 	return (Adapter{}).login(ctx, home, deviceAuth, terminal, "")
 }
 
-// LoginWithProxy keeps the native Codex sign-in flow on the profile's
-// assigned route. It is used by the manager for re-login of proxied profiles.
+// LoginWithProxy configures the Codex subprocess only. External browsers
+// have their own network settings.
 func (Adapter) LoginWithProxy(ctx context.Context, home string, deviceAuth bool, terminal provider.Terminal, proxyURL string) error {
+	if proxyURL == "" {
+		return errors.New("the selected profile requires a proxy for sign-in")
+	}
 	return (Adapter{}).login(ctx, home, deviceAuth, terminal, proxyURL)
 }
 
@@ -32,9 +36,14 @@ func (Adapter) login(ctx context.Context, home string, deviceAuth bool, terminal
 	}
 	args := []string{"--no-daemon", "login"}
 	if deviceAuth {
+		if proxyURL != "" && terminal.Err != nil {
+			fmt.Fprintln(terminal.Err, "Use a browser configured for the profile's proxy. ZAI only sets the proxy for Codex.")
+		}
 		args = append(args, "--device-auth")
 	} else if handled, err := browserLogin(ctx, home, terminal, proxyURL); handled {
 		return err
+	} else if proxyURL != "" {
+		return errors.New("proxied browser sign-in requires an interactive terminal, try --device-auth")
 	}
 	return run(ctx, home, args, terminal, proxyURL)
 }

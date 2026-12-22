@@ -55,8 +55,7 @@ func (route familyRoute) eligible(r record, now time.Time) (SelectionQuota, bool
 		return SelectionQuota{}, false
 	}
 	live, q := r.Live, r.Quota
-	if live == nil || q == nil || q.ObservedAt.IsZero() || q.ObservedAt.After(now) ||
-		!live.CheckedAt.Equal(q.ObservedAt) || !live.NextCheckAt.After(now) {
+	if !r.freshQuota(now) {
 		return SelectionQuota{}, false
 	}
 	if live.Health != "ready" && !(live.Health == "unsupported" && live.HTTPStatus == 200 &&

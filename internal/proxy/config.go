@@ -22,6 +22,7 @@ var (
 	ErrProxyUnavailable    = errors.New("could not establish a connection through the assigned proxy")
 	ErrUpstreamUnavailable = errors.New("upstream transport failed")
 	ErrProxyBusy           = errors.New("outbound request limit reached")
+	ErrNativeProxyTLS      = errors.New("native HTTPS proxy sign-in requires the pinned IP in the proxy URL and certificate")
 )
 
 // Config describes an explicit proxy endpoint. IP is the numeric address
@@ -55,6 +56,26 @@ type endpoint struct {
 func Validate(c Config) error {
 	_, err := parseEndpoint(c)
 	return err
+}
+
+// NativeURL is private input for a client with only a proxy URL setting.
+// Preserve the numeric first hop and ask SOCKS to resolve target names.
+// HTTPS clients cannot specify a separate certificate name in that URL.
+func (c Config) NativeURL() (string, error) {
+	ep, err := parseEndpoint(c)
+	if err != nil {
+		return "", err
+	}
+	switch ep.url.Scheme {
+	case "https":
+		if !net.ParseIP(ep.url.Hostname()).Equal(net.ParseIP(c.IP)) {
+			return "", ErrNativeProxyTLS
+		}
+	case "socks5":
+		ep.url.Scheme = "socks5h"
+	}
+	ep.url.Host = ep.address
+	return ep.url.String(), nil
 }
 
 func parseEndpoint(c Config) (endpoint, error) {

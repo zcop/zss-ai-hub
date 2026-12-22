@@ -71,7 +71,7 @@ func (d QuotaDetails) valid(command, outcome string) bool {
 		switch outcome {
 		case "received":
 			return d.HTTPStatus >= 100 && d.HTTPStatus < 600
-		case "network_error", "disconnected", "prepare_failed":
+		case "network_error", "disconnected", "prepare_failed", "selection_changed":
 			return d.HTTPStatus == 0
 		}
 	case "stream_quota_error":

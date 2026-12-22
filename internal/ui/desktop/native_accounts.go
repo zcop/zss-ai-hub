@@ -15,7 +15,7 @@ type accountControls struct {
 	trigger, login, importLogin, outside widget.Clickable
 	menu                                 *accountMenu
 	dialog                               *profileDialog
-	notice                               string
+	notice, weekly                       string
 	noticeUntil                          time.Time
 	owner                                uintptr
 	pick                                 func(uintptr, bool) (string, error)
@@ -66,6 +66,7 @@ func (ui *nativeUI) openAccount(kind string) {
 	}
 	ui.accounts.menu = nil
 	ui.accounts.notice = ""
+	ui.accounts.weekly = ""
 	d := &profileDialog{kind: kind, initialFocus: true}
 	d.name.SingleLine, d.name.Submit = true, true
 	d.path.SingleLine, d.path.Submit = true, true
@@ -132,7 +133,7 @@ func (d *profileDialog) optionsForMethod() []formOption {
 
 func (d *profileDialog) request(s nativeWindowSnapshot) (accountRequest, string) {
 	a := accountRequest{kind: d.kind, provider: d.provider, id: d.target.id, method: d.method,
-		name: d.name.Text(), path: strings.TrimSpace(d.path.Text()), shared: d.shared}
+		name: d.name.Text(), path: strings.TrimSpace(d.path.Text()), shared: d.shared, switchSupported: s.SwitchSupported}
 	if d.target.id != "" && !d.targetPresent(s) {
 		return a, "This profile is no longer available. Refresh the catalog."
 	}
@@ -245,7 +246,10 @@ func (ui *nativeUI) dialogInput(gtx layout.Context, d *profileDialog) {
 	}
 	cancel := d.cancel.Clicked(gtx) || d.close.Clicked(gtx) || pressed(gtx, key.NameEscape, 0)
 	if ui.busy != "" {
-		if cancel && d.cancelRun != nil && (d.kind == "login" || d.kind == "relogin") {
+		if cancel && d.cancelRun != nil && d.kind == "start-weekly" {
+			d.cancelRun()
+			ui.busy = "Stopping weekly starts…"
+		} else if cancel && d.cancelRun != nil && (d.kind == "login" || d.kind == "relogin") {
 			d.cancelRun()
 			ui.busy = "Canceling sign-in…"
 		}

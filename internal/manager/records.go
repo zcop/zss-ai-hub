@@ -106,6 +106,7 @@ func scanRecord(adapter Provider, row interface{ Scan(...any) error }) (record, 
 	if snapshot.Valid && json.Unmarshal([]byte(snapshot.String), &r.Quota) != nil {
 		return record{}, errors.New("invalid saved quota observation")
 	}
+	r.restoreRankingBalances(adapter)
 	if holds != "{}" && json.Unmarshal([]byte(holds), &r.FamilyHolds) != nil {
 		return record{}, errors.New("invalid saved family hold")
 	}

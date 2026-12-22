@@ -1,14 +1,10 @@
 #!/usr/bin/env bash
-# Build one distribution on a Linux runner. The desktop locates its CLI
+# Build one distribution. The desktop locates its CLI
 # beside itself, so keep the two executables together in every archive.
 set -euo pipefail
-# Gio's native Linux and macOS windows require C bindings. Linux amd64 uses
-# the libraries installed by the workflow. Darwin packages are built on a
-# macOS runner with Apple's SDK. Cross-compiling Darwin from Linux keeps the
-# browser fallback and remains useful for a non-native emergency artifact.
-if [[ ${GOOS:-} == linux && ${GOARCH:-} == amd64 ]]; then
-    export CGO_ENABLED=1
-elif [[ ${GOOS:-} == darwin && $(uname -s) == Darwin ]]; then
+# Both Gio targets require CGO. Release builds must fail if the platform
+# development libraries are missing instead of substituting a browser.
+if [[ $GOOS == linux || $GOOS == darwin ]]; then
     export CGO_ENABLED=1
 else
     export CGO_ENABLED=0
@@ -41,7 +37,7 @@ go build -mod=readonly -trimpath -ldflags "-s -w -X zss.local/zai/internal/diagn
     -o "$package/zai$suffix" ./cmd/zai
 go build -mod=readonly -trimpath -ldflags "$desktop_flags" \
     -o "$package/zai-desktop$suffix" ./cmd/zai-desktop
-if [[ $GOOS == linux && $GOARCH == amd64 ]]; then
+if [[ $GOOS == linux && $(go env GOHOSTOS) == linux && $GOARCH == "$(go env GOHOSTARCH)" ]]; then
     test "$("$package/zai" --version)" = "${tag#v}"
     "$package/zai" --help >/dev/null
 fi

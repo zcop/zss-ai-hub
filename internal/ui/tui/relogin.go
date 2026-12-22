@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"zss.local/zai/internal/manager"
+	"zss.local/zai/internal/proxy"
 )
 
 type loginStep byte
@@ -148,6 +149,12 @@ func (d *dashboard) runLogin(ctx context.Context, m *manager.Manager, terminal m
 		return "Re-login canceled."
 	case errors.Is(err, manager.ErrRenewalBlocked):
 		return "Cannot pause Codex. Finish turns and check zai status codex."
+	case errors.Is(err, manager.ErrSignInRouteChanged):
+		return "Proxy route changed. Verify the route and retry re-login."
+	case errors.Is(err, proxy.ErrNativeProxyTLS):
+		return "HTTPS proxy sign-in requires the pinned IP in its URL and certificate."
+	case errors.Is(err, proxy.ErrProxyUnavailable):
+		return "Assigned proxy unavailable. Check it in Proxy Manager."
 	case errors.Is(err, manager.ErrProfileBusy):
 		return "Profile busy. Wait for the current check to finish."
 	case errors.Is(err, manager.ErrProfileUnavailable):

@@ -40,3 +40,27 @@ func (m *Manager) familyAdapter(family string) (provider.QuotaFamilies, error) {
 	}
 	return nil, errors.New("unsupported quota family for this provider")
 }
+
+// Older snapshots predate separate ranking balances. Only reconstruct
+// the primary selection from its own provider windows. Alternate-family
+// routing calls FamilyQuota for that family independently.
+func (r *record) restoreRankingBalances(adapter Provider) {
+	families, ok := adapter.(provider.QuotaFamilies)
+	if !ok || r.Quota == nil {
+		return
+	}
+	s := &r.Quota.Selection
+	if s.WeeklyRemaining != nil && s.ShortRemaining != nil {
+		return
+	}
+	q, known := families.FamilyQuota(r.Quota, r.PrimaryFamily())
+	if !known {
+		return
+	}
+	if s.WeeklyRemaining == nil {
+		s.WeeklyRemaining, s.WeeklyResetAt = q.WeeklyRemaining, q.WeeklyResetAt
+	}
+	if s.ShortRemaining == nil {
+		s.ShortRemaining = q.ShortRemaining
+	}
+}

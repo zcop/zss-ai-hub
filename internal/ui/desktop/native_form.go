@@ -46,15 +46,18 @@ func (d *profileDialog) title() string {
 func (d *profileDialog) explanation() string {
 	switch d.kind {
 	case "login", "relogin":
-		how := "Follow the instructions in the sign-in window to finish in your browser."
+		how := "Follow the terminal instructions to finish in your browser."
 		if d.method == "device" {
-			how = "Use the device code shown in the Codex window to finish signing in."
+			how = "Use the device code shown in the terminal to finish signing in."
 		}
 		if d.method == "paste" {
-			how = "Follow the link in the Antigravity window and paste the code there."
+			how = "Follow the Antigravity link in the terminal and paste the code there."
 		}
 		if d.kind == "relogin" {
-			return "Use the same Google account. " + how
+			if d.provider == "codex" {
+				return "Use the original Codex account. If a proxy is assigned, set it in your browser too. " + how
+			}
+			return "Use the original Google account. " + how
 		}
 		return how
 	case "import":
@@ -89,7 +92,7 @@ func (d *profileDialog) explanation() string {
 	case "remove":
 		return "Remove this profile from the list and free its proxy seat. ZAI keeps the saved login for recovery."
 	case "start-weekly":
-		return "ZAI sends one small isolated Codex ping to each eligible profile with a full five-hour balance and no weekly reset. This consumes a small amount of quota."
+		return "ZAI sends one small Codex ping to each eligible profile with full five-hour and weekly balances and no weekly reset date. Each ping uses a small amount of quota."
 	}
 	return ""
 }
@@ -127,6 +130,8 @@ func (ui *nativeUI) formView(gtx layout.Context) layout.Dimensions {
 		if d.kind == "login" || d.kind == "relogin" {
 			add(ui.paragraph(d.explanation(), ui.muted))
 			add(align(layout.E, ui.button(&d.cancel, nil, "Cancel sign-in", false, true)))
+		} else if d.kind == "start-weekly" {
+			add(align(layout.E, ui.button(&d.cancel, nil, "Stop weekly starts", false, true)))
 		}
 	} else {
 		if d.targetName != "" {

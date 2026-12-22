@@ -223,7 +223,7 @@ func (d *dashboard) baseView(width, rows int, now time.Time) string {
 	}
 	mode, strategy := "-", "-"
 	if policy != nil {
-		mode, strategy = policy.Mode, policy.Strategy
+		mode, strategy = policy.Mode, strategyLabel(policy.Strategy)
 	}
 	monitor := ""
 	if d.monitor != "" {

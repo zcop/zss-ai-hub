@@ -134,7 +134,7 @@ func (d *dashboard) menuValue(key byte) string {
 			case 'W':
 				return p.Mode
 			case 'F':
-				return p.Strategy
+				return strategyLabel(p.Strategy)
 			case 'O':
 				return p.DaemonPolicy
 			case 'B':

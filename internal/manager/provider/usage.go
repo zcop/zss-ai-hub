@@ -59,9 +59,12 @@ type Quota struct {
 
 // The adapter chooses which provider windows govern ordinary usage.
 type SelectionQuota struct {
-	Incomplete      bool       `json:"incomplete,omitempty"`
-	Exhausted       bool       `json:"exhausted"`
-	Remaining       *float64   `json:"remaining_percent,omitempty"`
+	Incomplete bool     `json:"incomplete,omitempty"`
+	Exhausted  bool     `json:"exhausted"`
+	Remaining  *float64 `json:"remaining_percent,omitempty"`
+	// ShortRemaining preserves the short-window ranking balance when
+	// Remaining is a combined threshold for multiple windows.
+	ShortRemaining  *float64   `json:"short_remaining_percent,omitempty"`
 	ResetAt         *time.Time `json:"reset_at,omitempty"`
 	WeeklyRemaining *float64   `json:"weekly_remaining_percent,omitempty"`
 	WeeklyResetAt   *time.Time `json:"weekly_reset_at,omitempty"`

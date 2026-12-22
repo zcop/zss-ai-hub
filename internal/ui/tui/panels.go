@@ -224,7 +224,7 @@ func (d *dashboard) previewLines() []string {
 	}
 	return []string{
 		"Active      " + active, "Next (R)    " + next,
-		fmt.Sprintf("Mode %s   Strategy %s", p.Policy.Mode, p.Policy.Strategy),
+		fmt.Sprintf("Mode %s   Strategy %s", p.Policy.Mode, strategyLabel(p.Policy.Strategy)),
 		rule, destination,
 		why[p.Reason], "Preview uses saved checks. R rechecks the target before switching.",
 	}

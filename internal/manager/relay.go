@@ -16,8 +16,10 @@ type RelayGrant struct {
 	digest            []byte
 	activation        int64
 	quotaRetryAllowed bool
+	authRetryAllowed  bool
 	profileFailover   bool
-	directRetry       bool
+	retry             *relayRetry
+	renewed           bool
 	egress            proxy.Route
 	ProfileID         string `json:"-"`
 	provider.RelayCredential
@@ -168,6 +170,7 @@ func (m *Manager) relayGrant(ctx context.Context, retry *relayRetry) (RelayGrant
 	}
 	var binding RelayBinding
 	allowRetry := retry == nil
+	allowAuth := retry == nil
 	allowProfile := true
 	for attempt := 0; attempt < 2; attempt++ {
 		tx, err := m.db.BeginTx(ctx, nil)
@@ -186,12 +189,25 @@ func (m *Manager) relayGrant(ctx context.Context, retry *relayRetry) (RelayGrant
 		// Enabling automatic selection later cannot authorize a request
 		// admitted in manual mode or while quota switching was paused.
 		policy, policyErr := m.readPolicy(tx)
+		allowAuth = allowAuth && policyErr == nil && policy.Mode == "auto"
 		allowRetry = allowRetry && policyErr == nil && policy.Mode == "auto" && !policy.QuotaPaused
 		allowProfile = allowProfile && policyErr == nil && policy.ProxyFailover == ProxyFailoverProfile
 		raw, readErr := m.inspect(&r)
 		if err := r.saveObservation(tx); err != nil {
 			tx.Rollback()
 			return empty, err
+		}
+		binding = RelayBinding{ID: r.ID, digest: r.digest, activation: activation,
+			quotaRetryAllowed: allowRetry, authRetryAllowed: allowAuth, profileFailover: allowProfile}
+		checkAuth := r.ExpiresAt != nil && !r.ExpiresAt.After(time.Now()) || r.Live != nil && r.Live.HTTPStatus == 401
+		if checkAuth {
+			// Cached rejections precede workspace discovery. Remember the
+			// assignment across the usage check even if the proxy is offline.
+			binding.proxyRequired, err = m.requiredProxy(ctx, tx, r.ID)
+			if err != nil {
+				tx.Rollback()
+				return empty, err
+			}
 		}
 		if err := tx.Commit(); err != nil {
 			return empty, err
@@ -202,8 +218,7 @@ func (m *Manager) relayGrant(ctx context.Context, retry *relayRetry) (RelayGrant
 		if retry != nil && !hmac.Equal(retry.digest, r.digest) {
 			return empty, ErrUsageDiscarded
 		}
-		binding = RelayBinding{ID: r.ID, digest: r.digest, activation: activation}
-		if (r.ExpiresAt != nil && !r.ExpiresAt.After(time.Now())) || (r.Live != nil && r.Live.HTTPStatus == 401) {
+		if checkAuth {
 			if r.Live != nil && r.Live.RetryAt != nil && r.Live.RetryAt.After(time.Now()) {
 				return empty, errors.New("relay login retry is delayed by the provider")
 			}
@@ -213,17 +228,15 @@ func (m *Manager) relayGrant(ctx context.Context, retry *relayRetry) (RelayGrant
 			checked, checkErr := m.CheckUsageByID(ctx, r.ID)
 			if checkErr != nil {
 				if r.Live != nil && r.Live.HTTPStatus == 401 {
-					return m.failoverRelayAuth(ctx, binding, time.Now().UTC())
+					return m.failoverRelayAuth(ctx, binding, time.Now().UTC(), false)
 				}
 				return empty, checkErr
 			}
 			if checked.Health == "auth_required" || checked.Health == "refresh_failed" || checked.Live != nil && checked.Live.HTTPStatus == 401 {
-				return m.failoverRelayAuth(ctx, binding, time.Now().UTC())
+				return m.failoverRelayAuth(ctx, binding, time.Now().UTC(), false)
 			}
 			continue
 		}
-		binding.quotaRetryAllowed = allowRetry
-		binding.profileFailover = allowProfile
 		return m.routeRelayGrant(ctx, adapter, r, raw, binding, retry)
 	}
 	return empty, ErrInvalidCredentials
@@ -234,9 +247,13 @@ func (m *Manager) routeRelayGrant(ctx context.Context, adapter provider.Relay, r
 	if err != nil {
 		return RelayGrant{}, err
 	}
-	if retry != nil && retry.original.standbyNeedsProxy(retry.policy) && route.Proxy == nil {
-		return RelayGrant{}, proxy.ErrProxyUnavailable
+	if retry != nil && route.Proxy == nil {
+		if err := m.validateDirectRetry(ctx, m.db, retry); err != nil {
+			return RelayGrant{}, err
+		}
 	}
+	binding.egress = route
+	binding.proxyRequired = route.Proxy != nil || route.DirectFallback
 	started := time.Now().UTC()
 	credential, err := m.relayCredential(ctx, adapter, r, raw, route)
 	if err != nil {
@@ -262,6 +279,11 @@ func (m *Manager) routeRelayGrant(ctx context.Context, adapter provider.Relay, r
 	if valid, err := m.proxyRouteCurrent(ctx, tx, route); err != nil || !valid {
 		return RelayGrant{}, proxy.ErrProxyUnavailable
 	}
+	if retry != nil && route.Proxy == nil {
+		if err := m.validateDirectRetry(ctx, tx, retry); err != nil {
+			return RelayGrant{}, err
+		}
+	}
 	installationID, err := m.profileInstallationID(tx, current.ID)
 	if err != nil {
 		return RelayGrant{}, errors.New("could not read the profile installation ID")
@@ -272,7 +294,8 @@ func (m *Manager) routeRelayGrant(ctx context.Context, adapter provider.Relay, r
 		ProfileID: r.ID, RelayCredential: credential,
 		digest: r.digest, activation: activation, egress: route,
 		quotaRetryAllowed: binding.quotaRetryAllowed && policyErr == nil && policy.Mode == "auto" && !policy.QuotaPaused,
+		authRetryAllowed:  binding.authRetryAllowed && policyErr == nil && policy.Mode == "auto",
 		profileFailover:   binding.profileFailover && policyErr == nil && policy.ProxyFailover == ProxyFailoverProfile,
-		directRetry:       retry != nil && retry.original.egress.Proxy != nil && route.Proxy == nil,
+		retry:             retry,
 	}, nil
 }

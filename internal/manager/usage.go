@@ -217,6 +217,7 @@ func (m *Manager) finishUsage(ctx context.Context, adapter provider.QuotaSelecto
 	}
 	_, homeBased := adapter.(provider.HomeUsage)
 	changed := !bytes.Equal(raw, job.raw)
+	prior := job.record.Live
 	job.record, job.raw = r, raw
 	switch {
 	case checkErr != nil:
@@ -229,9 +230,17 @@ func (m *Manager) finishUsage(ctx context.Context, adapter provider.QuotaSelecto
 		result = UsageResult{Health: "credentials_rotated"}
 	}
 	now := time.Now().UTC()
-	// Never let a slow usage request erase a newer relay failure.
-	if r.Live != nil && r.Live.CheckedAt.After(job.started) {
+	// A future-dated observation already present at admission can be
+	// replaced after a clock rollback. A concurrent failure still wins.
+	if r.Live != nil && r.Live.CheckedAt.After(job.started) &&
+		(prior == nil || !prior.CheckedAt.Equal(r.Live.CheckedAt)) {
 		return false, ErrUsageDiscarded
+	}
+	if r.Relay != nil && r.Relay.CheckedAt.After(now) {
+		if _, err := tx.Exec("DELETE FROM relay_checks WHERE profile_id=?", r.ID); err != nil {
+			return false, err
+		}
+		r.Relay, job.record.Relay = nil, nil
 	}
 	switch {
 	case result.Health == "proxy_error" || result.Health == "ready" && job.routeHealth == "proxy_error" && m.relayActive():

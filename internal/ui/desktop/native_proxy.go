@@ -24,7 +24,6 @@ type nativeProxyManager struct {
 	enable   widget.Clickable
 	disable  widget.Clickable
 	tabs     [4]widget.Clickable
-	err      string
 }
 
 func newNativeProxyManager() *nativeProxyManager {
@@ -48,6 +47,8 @@ func (ui *nativeUI) proxyInput(gtx layout.Context) {
 	}
 	if p.close.Clicked(gtx) || pressed(gtx, key.NameEscape, 0) {
 		ui.proxy = nil
+		ui.poll = nil
+		ui.nextPoll = gtx.Now
 		ui.err = ""
 		return
 	}
@@ -58,6 +59,7 @@ func (ui *nativeUI) proxyInput(gtx layout.Context) {
 		if p.tabs[i].Clicked(gtx) {
 			p.tab = i
 			p.selected = 0
+			p.list.Position = layout.Position{}
 			return
 		}
 	}
@@ -108,6 +110,30 @@ func (ui *nativeUI) proxyInput(gtx layout.Context) {
 	}
 }
 
+// A concurrent edit may insert or remove rows before the selection.
+func (p *nativeProxyManager) replace(data nativeProxySnapshot) {
+	if p.tab == 1 {
+		if p.selected >= 0 && p.selected < len(p.data.Profiles) {
+			id := p.data.Profiles[p.selected].ID
+			for i, profile := range data.Profiles {
+				if id != "" && profile.ID == id {
+					p.selected = i
+					break
+				}
+			}
+		}
+	} else if previous := p.selectedEndpoint(); previous != nil {
+		for i, endpoint := range data.Endpoints {
+			if endpoint.Name == previous.Name {
+				p.selected = i
+				break
+			}
+		}
+	}
+	p.data = data
+	p.syncRows()
+}
+
 func (p *nativeProxyManager) selectedEndpoint() *nativeProxyEndpoint {
 	if p.selected < 0 || p.selected >= len(p.data.Endpoints) {
 		return nil
@@ -122,9 +148,11 @@ func (p *nativeProxyManager) syncRows() {
 	if len(p.profiles) != len(p.data.Profiles) {
 		p.profiles = make([]widget.Clickable, len(p.data.Profiles))
 	}
-	if p.selected >= len(p.data.Endpoints) {
-		p.selected = max(0, len(p.data.Endpoints)-1)
+	count := len(p.data.Endpoints)
+	if p.tab == 1 {
+		count = len(p.data.Profiles)
 	}
+	p.selected = max(0, min(p.selected, count-1))
 }
 
 func (ui *nativeUI) proxyScreen(gtx layout.Context) layout.Dimensions {
@@ -293,9 +321,6 @@ func (ui *nativeUI) proxyEndpointTable(gtx layout.Context, health bool) layout.D
 
 func (ui *nativeUI) proxyRoutes(gtx layout.Context) layout.Dimensions {
 	p := ui.proxy
-	if p.selected >= len(p.data.Profiles) {
-		p.selected = max(0, len(p.data.Profiles)-1)
-	}
 	style := material.List(ui.theme, &p.list)
 	style.AnchorStrategy = material.Overlay
 	style.Indicator.MinorWidth = 5
