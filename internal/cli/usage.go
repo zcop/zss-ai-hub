@@ -260,7 +260,7 @@ func accountLabel(p manager.Profile) string {
 	}
 
 	reason := map[string]string{
-		"auth_required":       "sign-in required",
+		"auth_required":       "re-login required",
 		"refresh_needed":      "token refresh needed",
 		"refresh_failed":      "token refresh failed",
 		"credentials_rotated": "credentials changed during the check",

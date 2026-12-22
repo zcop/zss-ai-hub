@@ -96,7 +96,7 @@ func checkAdvice(p manager.Profile, now time.Time) string {
 	}
 	switch p.Health {
 	case "auth_required", "refresh_failed":
-		return "Sign-in required. J to re-login"
+		return "Re-login required. J to re-login"
 	case "refresh_needed":
 		return "Press U to refresh the session."
 	case "network_error":

@@ -101,7 +101,7 @@ function advice(p) {
   if (p.health === "unsupported") return "Live quota checks are unavailable for this login.";
   if (["auth_required", "refresh_failed"].includes(p.health))
     return (
-      "Sign in again from the terminal with zai relogin " + (isAGY() ? "agy " : "codex ") + p.name + "."
+      "Re-login required. Run zai relogin " + (isAGY() ? "agy " : "codex ") + p.name + "."
     );
   if (p.label === "depleted") return "Weekly quota is empty. Check again after the weekly reset.";
   if (p.live?.http_status === 429) {

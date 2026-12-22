@@ -81,7 +81,7 @@ func HealthLabel(p manager.Profile, now time.Time) string {
 	case "pending", "unsupported", "unavailable", "forbidden":
 		return p.Health
 	case "auth_required", "refresh_failed":
-		return "sign-in required"
+		return "re-login required"
 	case "refresh_needed":
 		return "refresh needed"
 	case "credentials_rotated":
