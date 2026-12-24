@@ -17,6 +17,7 @@ type RelayGrant struct {
 	activation        int64
 	quotaRetryAllowed bool
 	authRetryAllowed  bool
+	gatewayThreshold  int
 	profileFailover   bool
 	retry             *relayRetry
 	renewed           bool
@@ -169,8 +170,9 @@ func (m *Manager) relayGrant(ctx context.Context, retry *relayRetry) (RelayGrant
 		return empty, errors.New("relay credentials unsupported")
 	}
 	var binding RelayBinding
-	allowRetry := retry == nil
-	allowAuth := retry == nil
+	allowQuota := retry == nil
+	allowAuto := retry == nil
+	gatewayThreshold := 1
 	allowProfile := true
 	for attempt := 0; attempt < 2; attempt++ {
 		tx, err := m.db.BeginTx(ctx, nil)
@@ -189,8 +191,9 @@ func (m *Manager) relayGrant(ctx context.Context, retry *relayRetry) (RelayGrant
 		// Enabling automatic selection later cannot authorize a request
 		// admitted in manual mode or while quota switching was paused.
 		policy, policyErr := m.readPolicy(tx)
-		allowAuth = allowAuth && policyErr == nil && policy.Mode == "auto"
-		allowRetry = allowRetry && policyErr == nil && policy.Mode == "auto" && !policy.QuotaPaused
+		allowAuto = allowAuto && policyErr == nil && policy.Mode == "auto"
+		allowQuota = allowQuota && allowAuto && !policy.QuotaPaused
+		gatewayThreshold = policy.gatewayRetryThreshold(gatewayThreshold, allowAuto)
 		allowProfile = allowProfile && policyErr == nil && policy.ProxyFailover == ProxyFailoverProfile
 		raw, readErr := m.inspect(&r)
 		if err := r.saveObservation(tx); err != nil {
@@ -198,7 +201,7 @@ func (m *Manager) relayGrant(ctx context.Context, retry *relayRetry) (RelayGrant
 			return empty, err
 		}
 		binding = RelayBinding{ID: r.ID, digest: r.digest, activation: activation,
-			quotaRetryAllowed: allowRetry, authRetryAllowed: allowAuth, profileFailover: allowProfile}
+			quotaRetryAllowed: allowQuota, authRetryAllowed: allowAuto, gatewayThreshold: gatewayThreshold, profileFailover: allowProfile}
 		checkAuth := r.ExpiresAt != nil && !r.ExpiresAt.After(time.Now()) || r.Live != nil && r.Live.HTTPStatus == 401
 		if checkAuth {
 			// Cached rejections precede workspace discovery. Remember the
@@ -290,11 +293,13 @@ func (m *Manager) routeRelayGrant(ctx context.Context, adapter provider.Relay, r
 	}
 	credential.InstallationID = installationID
 	policy, policyErr := m.readPolicy(tx)
+	allowAuto := policyErr == nil && policy.Mode == "auto"
 	return RelayGrant{
 		ProfileID: r.ID, RelayCredential: credential,
 		digest: r.digest, activation: activation, egress: route,
-		quotaRetryAllowed: binding.quotaRetryAllowed && policyErr == nil && policy.Mode == "auto" && !policy.QuotaPaused,
-		authRetryAllowed:  binding.authRetryAllowed && policyErr == nil && policy.Mode == "auto",
+		quotaRetryAllowed: binding.quotaRetryAllowed && allowAuto && !policy.QuotaPaused,
+		authRetryAllowed:  binding.authRetryAllowed && allowAuto,
+		gatewayThreshold:  policy.gatewayRetryThreshold(binding.gatewayThreshold, allowAuto),
 		profileFailover:   binding.profileFailover && policyErr == nil && policy.ProxyFailover == ProxyFailoverProfile,
 		retry:             retry,
 	}, nil

@@ -23,6 +23,7 @@ import (
 type Backend interface {
 	RelayGrant(context.Context) (manager.RelayGrant, error)
 	RetryRelayAuth(context.Context, manager.RelayGrant, time.Time) (manager.RelayGrant, error)
+	RetryRelayGateway(context.Context, manager.RelayBinding, int, time.Time) (manager.RelayGrant, error)
 	RetryRelayQuota(context.Context, manager.RelayBinding, time.Time, *time.Time) (manager.RelayGrant, error)
 	ProbeRelayQuota(context.Context, manager.RelayBinding, time.Time, *time.Time) (manager.RelayGrant, bool)
 	ReportRelay(context.Context, manager.RelayBinding, int, time.Time, *time.Time) error

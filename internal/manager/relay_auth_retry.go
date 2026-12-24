@@ -70,6 +70,7 @@ func (m *Manager) RetryRelayAuth(ctx context.Context, rejected RelayGrant, start
 	binding := target
 	binding.digest = r.digest
 	binding.quotaRetryAllowed = false
+	binding.gatewayThreshold = 0
 	grant, err := m.routeRelayGrant(ctx, adapter, r, raw, binding, nil)
 	if err != nil {
 		return RelayGrant{}, err
@@ -141,7 +142,7 @@ func (m *Manager) failoverRelayAuth(ctx context.Context, target RelayBinding, st
 		return RelayGrant{}, err
 	}
 	return m.relayGrant(ctx, &relayRetry{original: target, started: started, id: next.ID, digest: next.digest,
-		policy: policy, auth: true, requireProxy: requireProxy})
+		policy: policy, status: 401, requireProxy: requireProxy})
 }
 
 func (r record) authRejected() bool {

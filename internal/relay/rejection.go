@@ -13,8 +13,7 @@ import (
 
 const maxQuotaError = 256 << 10
 
-// Quota exhaustion or a renewed login can authorize one more request
-// before streaming.
+// All rejection types share one retry before streaming.
 func (s *worker) rejection(ctx context.Context, w http.ResponseWriter, session *commandSession, resp *http.Response, grant manager.RelayGrant, attempt upstreamAttempt) (manager.RelayGrant, bool) {
 	code := resp.StatusCode
 	if code < 400 || code > 599 {
@@ -31,35 +30,30 @@ func (s *worker) rejection(ctx context.Context, w http.ResponseWriter, session *
 	resp.Body.Close()
 
 	binding := grant.Binding()
-	canRetry := attempt.number == 1 && ctx.Err() == nil && session.attached.Err() == nil
-	if code == http.StatusUnauthorized && canRetry && (retry == nil || !retry.After(time.Now())) {
-		renewal, cancel := context.WithCancel(ctx)
-		stop := context.AfterFunc(session.attached, cancel)
-		next, err := s.backend.RetryRelayAuth(renewal, grant, attempt.started)
-		stop()
-		cancel()
-		if err == nil && next.ProfileID != "" && next.WorkspaceID != "" &&
-			next.AccessToken != "" && next.AccessToken != grant.AccessToken && ctx.Err() == nil && session.attached.Err() == nil {
-			// Same-profile renewal must preserve the workspace binding. A
-			// manager-authorized failover may return a different profile and
-			// workspace after renewal fails, which is still safe because the
-			// request body is rebuilt with the replacement credential.
-			sameWorkspace := next.ProfileID == grant.ProfileID && next.WorkspaceID == grant.WorkspaceID
-			profileFailover := next.ProfileID != grant.ProfileID
-			if sameWorkspace || profileFailover {
-				return next, true
-			}
-		}
-	}
+	canRetry := attempt.number == 1 && (retry == nil || !retry.After(time.Now()))
 	quota := false
-	if code == http.StatusTooManyRequests {
+	switch {
+	case code == http.StatusTooManyRequests:
 		next, confirmed := s.quotaDecision(ctx, session, binding, attempt, retry, limit)
 		quota = confirmed
 		if next.ProfileID != "" {
 			return next, true
 		}
-	} else {
+	case code == http.StatusUnauthorized && canRetry:
+		// Renewal coordinates its own health update on success.
+		if next, ok := s.retryGrant(ctx, session, grant, code, attempt.started); ok {
+			return next, true
+		}
 		s.report(binding, code, attempt.started, retry)
+	default:
+		// Report first, even on disconnect. A concurrent request may have
+		// committed the same failover, making this observation stale.
+		err := s.report(binding, code, attempt.started, retry)
+		if canRetry && binding.AllowsGatewayRetry(resp.StatusCode) && (err == nil || errors.Is(err, manager.ErrUsageDiscarded)) {
+			if next, ok := s.retryGrant(ctx, session, grant, resp.StatusCode, attempt.started); ok {
+				return next, true
+			}
+		}
 	}
 	if retry != nil {
 		w.Header().Set("Retry-After", retry.Format(http.TimeFormat))
@@ -70,6 +64,34 @@ func (s *worker) rejection(ctx context.Context, w http.ResponseWriter, session *
 	message := rejectionMessage(code, quota, limit)
 	reject(w, code, message)
 	return manager.RelayGrant{}, false
+}
+
+// Only a renewed 401 may stay on the original profile and workspace.
+// A gateway failure requires a verified switch to a different profile.
+func (s *worker) retryGrant(ctx context.Context, session *commandSession, grant manager.RelayGrant, status int, started time.Time) (manager.RelayGrant, bool) {
+	if ctx.Err() != nil || session.attached.Err() != nil {
+		return manager.RelayGrant{}, false
+	}
+	check, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(session.attached, cancel)
+	defer stop()
+
+	var next manager.RelayGrant
+	var err error
+	if status == http.StatusUnauthorized {
+		next, err = s.backend.RetryRelayAuth(check, grant, started)
+	} else {
+		next, err = s.backend.RetryRelayGateway(check, grant.Binding(), status, started)
+	}
+	if err != nil || check.Err() != nil || session.attached.Err() != nil ||
+		next.ProfileID == "" || next.WorkspaceID == "" || next.AccessToken == "" || next.AccessToken == grant.AccessToken {
+		return manager.RelayGrant{}, false
+	}
+	if next.ProfileID == grant.ProfileID && (status != http.StatusUnauthorized || next.WorkspaceID != grant.WorkspaceID) {
+		return manager.RelayGrant{}, false
+	}
+	return next, true
 }
 
 func rejectionMessage(code int, quota bool, limit manager.RelayLimitEvidence) string {

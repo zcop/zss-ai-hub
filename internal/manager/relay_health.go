@@ -19,6 +19,7 @@ type RelayBinding struct {
 	activation        int64
 	quotaRetryAllowed bool
 	authRetryAllowed  bool
+	gatewayThreshold  int
 	profileFailover   bool
 	proxyRequired     bool
 	egress            proxy.Route
@@ -28,7 +29,7 @@ type RelayBinding struct {
 
 func (g RelayGrant) Binding() RelayBinding {
 	return RelayBinding{ID: g.ProfileID, digest: g.digest, activation: g.activation, quotaRetryAllowed: g.quotaRetryAllowed,
-		authRetryAllowed: g.authRetryAllowed, profileFailover: g.profileFailover,
+		authRetryAllowed: g.authRetryAllowed, gatewayThreshold: g.gatewayThreshold, profileFailover: g.profileFailover,
 		proxyRequired: g.egress.Proxy != nil || g.egress.DirectFallback, egress: g.egress}
 }
 
@@ -43,6 +44,11 @@ func (RelayBinding) GoString() string { return "[private relay binding]" }
 // AllowsQuotaRetry reports the policy at admission. The manager checks the
 // current policy again before probing or switching.
 func (b RelayBinding) AllowsQuotaRetry() bool { return b.quotaRetryAllowed }
+
+// AllowsGatewayRetry applies to a real HTTP response before any streaming.
+func (b RelayBinding) AllowsGatewayRetry(status int) bool {
+	return b.gatewayThreshold > 0 && (status == 502 || status == 503 || status == 504)
+}
 
 // WithLimit attaches only the normalized explanation to this attempt.
 // A replacement grant always has its own binding.

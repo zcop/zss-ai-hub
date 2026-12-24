@@ -29,7 +29,7 @@ type relayRetry struct {
 	digest         []byte
 	policy         SwitchPolicy
 	confirmedUntil time.Time
-	auth           bool
+	status         int
 	requireProxy   bool
 }
 
@@ -123,7 +123,7 @@ func (m *Manager) tryRelayRetry(ctx context.Context, target RelayBinding, starte
 	if activation != target.activation {
 		// Another request may already have switched. Only validate the
 		// existing selection in relayGrant. Never rotate a second time.
-		return &relayRetry{original: target, started: started, id: current.ID, digest: current.digest, policy: policy, requireProxy: requireProxy}, confirmed, nil
+		return &relayRetry{original: target, started: started, id: current.ID, digest: current.digest, policy: policy, status: 429, requireProxy: requireProxy}, confirmed, nil
 	}
 
 	candidates, err := m.records(tx, false)
@@ -172,7 +172,7 @@ func (m *Manager) tryRelayRetry(ctx context.Context, target RelayBinding, starte
 	}
 	return &relayRetry{
 		original: target, started: started, id: next.ID, digest: next.digest,
-		policy: policy, confirmedUntil: confirmedUntil, requireProxy: requireProxy,
+		policy: policy, status: 429, confirmedUntil: confirmedUntil, requireProxy: requireProxy,
 	}, confirmed, nil
 }
 
@@ -190,9 +190,17 @@ func (m *Manager) validateRelayRetry(tx *sql.Tx, retry *relayRetry, current reco
 	if err != nil || policy != retry.policy || !current.eligibleForSelection(policy, now) {
 		return ErrUsageDiscarded
 	}
-	reason := "relay_quota_retry"
-	if retry.auth {
+	var reason string
+	switch retry.status {
+	case 401:
 		reason = "relay_auth_retry"
+	case 429:
+		reason = "relay_quota_retry"
+	default:
+		if !retry.original.AllowsGatewayRetry(retry.status) {
+			return ErrUsageDiscarded
+		}
+		reason = "relay_refresh_failures"
 	}
 	var switched time.Time
 	err = tx.QueryRow(`SELECT switched_at FROM switch_history
@@ -207,14 +215,23 @@ func (m *Manager) validateRelayRetry(tx *sql.Tx, retry *relayRetry, current reco
 		!hmac.Equal(previous.digest, retry.original.digest) {
 		return ErrUsageDiscarded
 	}
-	if retry.auth {
+	switch retry.status {
+	case 401:
 		// Expiry is a valid reason for authentication failover.
 		if !previous.authRejected() {
 			return ErrUsageDiscarded
 		}
-	} else if !previous.relayLoginValid(m.provider, now) || previous.Relay == nil ||
-		previous.Relay.Health != RelayQuotaExhausted || previous.Relay.HTTPStatus != 429 || !previous.relayWaiting(now) {
-		return ErrUsageDiscarded
+	case 429:
+		if !previous.relayLoginValid(m.provider, now) || previous.Relay == nil ||
+			previous.Relay.Health != RelayQuotaExhausted || previous.Relay.HTTPStatus != 429 || !previous.relayWaiting(now) {
+			return ErrUsageDiscarded
+		}
+	default:
+		if !previous.relayLoginValid(m.provider, now) || previous.Relay == nil ||
+			previous.Relay.Health != "unavailable" || previous.Relay.HTTPStatus != retry.status ||
+			previous.Relay.CheckedAt.Before(retry.started) || previous.Relay.CheckedAt.After(switched) {
+			return ErrUsageDiscarded
+		}
 	}
 	if _, err := m.validatedSnapshot(previous); err != nil {
 		return ErrUsageDiscarded
