@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"image"
 	"time"
 
 	"gioui.org/io/key"
@@ -15,11 +16,18 @@ type menuItem struct {
 }
 
 type accountMenu struct {
-	items     []*menuItem
-	selection string
-	index     int
-	hover     *menuItem
-	body      widget.Clickable
+	items        []*menuItem
+	selection    string
+	target       profileRef
+	profileStart int
+	anchor       *image.Point
+	index        int
+	hover        *menuItem
+	body         widget.Clickable
+}
+
+func (m *accountMenu) add(kind, title, shortcut string, icon *widget.Icon, reason string) {
+	m.items = append(m.items, &menuItem{kind: kind, title: title, shortcut: shortcut, icon: icon, reason: reason})
 }
 
 func (ui *nativeUI) openMenu() {
@@ -29,74 +37,97 @@ func (ui *nativeUI) openMenu() {
 // Direct shortcuts and the Accounts menu observe the same disabled states.
 func (ui *nativeUI) accountChoices() *accountMenu {
 	m := new(accountMenu)
-	add := func(kind, title, shortcut string, icon *widget.Icon, reason string) {
-		m.items = append(m.items, &menuItem{kind: kind, title: title, shortcut: shortcut, icon: icon, reason: reason})
-	}
-	add("login", "Sign in", "N", ui.icons.add, "")
-	add("import", "Import profile", "I", ui.icons.folder, "")
+	m.add("login", "Sign in", "N", ui.icons.add, "")
+	m.add("import", "Import profile", "I", ui.icons.folder, "")
 	if ui.data.SwitchSupported {
 		for _, p := range ui.data.Accounts {
 			if p.Provider == "codex" {
-				add("start-weekly", "Start weekly windows", "P", ui.icons.usage, "")
+				m.add("start-weekly", "Start weekly windows", "P", ui.icons.usage, "")
 				break
 			}
 		}
 	}
 	if p := ui.selectedAccount(); p != nil {
-		m.selection = nativeTitle(p.Provider) + "   /   " + p.Name
-		relogin, activate, next, remove, hold := "", "", "", "", ""
-		if p.Provider == "codex" && !ui.data.SwitchSupported {
-			relogin = "Unavailable on Windows"
-			activate = "Unavailable on Windows"
-		}
-		if p.Active {
-			remove = "Active"
-			if activate == "" {
-				activate = "Already active"
-			}
-		} else if activate == "" {
-			switch {
-			case !p.Enabled:
-				activate = "Disabled"
-			case p.CooldownUntil != nil && p.CooldownUntil.After(time.Now()):
-				activate = "On hold"
-			case p.Health != "ready" && p.Label != "ready":
-				activate = "Check usage first"
-			}
-		}
-		if ui.data.nextFor(p.Provider) == nil {
-			next = "No standby"
-		}
-		if p.Provider == "codex" && !ui.data.SwitchSupported {
-			next = "Unavailable on Windows"
-		}
-		if !p.Enabled {
-			hold = "Disabled"
-		}
-		add("relogin", "Re-login", "Shift+J", ui.icons.key, relogin)
-		add("rename", "Rename", "L", ui.icons.edit, "")
-		add("switch", "Activate", "A", ui.icons.activate, activate)
-		add("next", "Switch to next", "R", ui.icons.swap, next)
-		if p.Enabled {
-			add("disable", "Disable", "E", ui.icons.power, "")
-		} else {
-			add("enable", "Enable", "E", ui.icons.power, "")
-		}
-		add("hold", "Hold for one hour", "M", ui.icons.hold, hold)
-		if p.Provider == "codex" {
-			add("clear-bad", "Clear holds and errors", "C", ui.icons.restore, "")
-		} else {
-			if p.CooldownUntil == nil || !p.CooldownUntil.After(time.Now()) {
-				hold = "No hold"
-			}
-			add("clear-hold", "Clear hold", "C", ui.icons.restore, hold)
-		}
-		add("remove", "Remove profile", "D", ui.icons.remove, remove)
+		ui.addProfileChoices(m, p)
 	}
 	return m
 }
 
+func (ui *nativeUI) addPriority(m *accountMenu, p *nativeAccount) {
+	if p.Priority {
+		m.add("clear-priority", "Clear priority", "", ui.icons.unstar, "")
+	} else {
+		m.add("set-priority", "Set priority", "", ui.icons.star, "")
+	}
+}
+
+// Context actions are scoped to the clicked profile. Switching to the
+// provider's next standby is available through the main Accounts menu.
+func (ui *nativeUI) addProfileChoices(m *accountMenu, p *nativeAccount) {
+	m.profileStart, m.target = len(m.items), p.ref()
+	m.selection = nativeTitle(p.Provider) + "   /   " + p.Name
+	relogin, activate, next, remove, hold := "", "", "", "", ""
+	if p.Provider == "codex" && !ui.data.SwitchSupported {
+		relogin = "Unavailable on Windows"
+		activate = "Unavailable on Windows"
+	}
+	if p.Active {
+		remove = "Active"
+		if activate == "" {
+			activate = "Already active"
+		}
+	} else if activate == "" {
+		switch {
+		case !p.Enabled:
+			activate = "Disabled"
+		case p.CooldownUntil != nil && p.CooldownUntil.After(time.Now()):
+			activate = "On hold"
+		case p.Health != "ready" && p.Label != "ready":
+			activate = "Check usage first"
+		}
+	}
+	if ui.data.nextFor(p.Provider) == nil {
+		next = "No standby"
+	}
+	if p.Provider == "codex" && !ui.data.SwitchSupported {
+		next = "Unavailable on Windows"
+	}
+	if !p.Enabled {
+		hold = "Disabled"
+	}
+	if m.anchor != nil {
+		ui.addPriority(m, p)
+		m.add("check", "Check usage", "", ui.icons.usage, hold)
+		m.add("switch", "Activate", "A", ui.icons.activate, activate)
+	}
+	m.add("relogin", "Re-login", "Shift+J", ui.icons.key, relogin)
+	m.add("rename", "Rename", "L", ui.icons.edit, "")
+	if m.anchor == nil {
+		ui.addPriority(m, p)
+		m.add("switch", "Activate", "A", ui.icons.activate, activate)
+		m.add("next", "Switch to next", "R", ui.icons.swap, next)
+	}
+	if p.Enabled {
+		m.add("disable", "Disable", "E", ui.icons.power, "")
+	} else {
+		m.add("enable", "Enable", "E", ui.icons.power, "")
+	}
+	m.add("hold", "Hold for one hour", "M", ui.icons.hold, hold)
+	if p.Provider == "codex" {
+		m.add("clear-bad", "Clear holds and errors", "C", ui.icons.restore, "")
+	} else {
+		if p.CooldownUntil == nil || !p.CooldownUntil.After(time.Now()) {
+			hold = "No hold"
+		}
+		m.add("clear-hold", "Clear hold", "C", ui.icons.restore, hold)
+	}
+	m.add("remove", "Remove profile", "D", ui.icons.remove, remove)
+}
+
 func accountShortcut(gtx layout.Context, shortcut string) bool {
+	if shortcut == "" {
+		return false
+	}
 	if shortcut == "Shift+J" {
 		return pressed(gtx, "J", key.ModShift)
 	}
@@ -127,7 +158,9 @@ func (ui *nativeUI) profileShortcut(gtx layout.Context) bool {
 }
 
 func (ui *nativeUI) menuInput(gtx layout.Context, m *accountMenu) {
-	if ui.accounts.outside.Clicked(gtx) || pressed(gtx, key.NameEscape, 0) || pressed(gtx, key.NameF2, 0) {
+	_, outside := contextPress(gtx, &ui.accounts.outside)
+	if outside || m.target.id != "" && (m.target != ui.selected || ui.selectedAccount() == nil) ||
+		ui.accounts.outside.Clicked(gtx) || pressed(gtx, key.NameEscape, 0) || pressed(gtx, key.NameF2, 0) {
 		ui.accounts.menu = nil
 		return
 	}

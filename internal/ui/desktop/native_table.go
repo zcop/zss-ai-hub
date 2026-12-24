@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/widget"
@@ -49,8 +50,15 @@ func (ui *nativeUI) profileList(gtx layout.Context) layout.Dimensions {
 			button = new(widget.Clickable)
 			ui.rows[key] = button
 		}
+		// Subscribe as soon as the row is drawn. The primary click gesture
+		// uses its own tag, so this also works for newly visible rows.
+		gtx.Event(pointer.Filter{Target: button, Kinds: pointer.Press})
 		return button.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			pointer.CursorPointer.Add(gtx.Ops)
+			semantic.LabelOp(nativeTitle(p.Provider) + " / " + p.Name).Add(gtx.Ops)
+			if p.Priority {
+				semantic.DescriptionOp("Priority").Add(gtx.Ops)
+			}
 			bg := ui.surface
 			selected := ui.selected == p.ref()
 			switch {
@@ -101,24 +109,29 @@ func (ui *nativeUI) columns(gtx layout.Context, p *nativeAccount) layout.Dimensi
 	if !p.Enabled {
 		nameColor = ui.muted
 	}
-	name := ui.strong(p.Name, 14, nameColor)
-	if p.Next {
-		name = func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(6)}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Min.X = 0
-					return ui.strong(p.Name, 14, nameColor)(gtx)
-				}),
-				layout.Rigid(ui.badge("Next", ui.blue, rgb(0x253247))),
-			)
+	name := func(gtx layout.Context) layout.Dimensions {
+		var parts []layout.FlexChild
+		if compact {
+			parts = append(parts, layout.Rigid(provider))
 		}
+		if p.Priority {
+			parts = append(parts, layout.Rigid(glyph(ui.icons.star, 15, ui.orange)))
+		}
+		parts = append(parts, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = 0
+			return ui.strong(p.Name, 14, nameColor)(gtx)
+		}))
+		if p.Next && !compact {
+			parts = append(parts, layout.Rigid(ui.badge("Next", ui.blue, rgb(0x253247))))
+		}
+		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(5)}.Layout(gtx, parts...)
 	}
 	role := ui.label(p.roleLabel(), 13, ui.muted)
 	if p.Active {
 		role = ui.badge("Active", ui.green, rgb(0x23432e))
-	}
-	if compact {
-		name = row(6, provider, name)
+	} else if compact && p.Next {
+		// Leave room for the profile name alongside its provider and star.
+		role = ui.badge("Next", ui.blue, rgb(0x253247))
 	}
 	health := p.healthLabel(gtx.Now)
 	tone := ui.healthTone(*p, health)
@@ -135,7 +148,7 @@ func (ui *nativeUI) columns(gtx layout.Context, p *nativeAccount) layout.Dimensi
 	if !compact {
 		columns = append(columns, cell(.78, "Checked", layout.Center, ui.label(p.checked(gtx.Now), 13, ui.muted)))
 	}
-	columns = append(columns, cell(1.85, "Resets in   5h / weekly", layout.Center, ui.resets(gtx.Now, short, weekly)))
+	columns = append(columns, cell(1.85, "5h / weekly reset", layout.Center, ui.resets(gtx.Now, short, weekly)))
 	if gtx.Constraints.Max.X >= gtx.Dp(1050) {
 		columns = append(columns, cell(.68, "Refills", layout.Center, ui.label(refills(p), 13, ui.theme.Fg)))
 	}

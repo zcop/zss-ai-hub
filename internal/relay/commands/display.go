@@ -18,11 +18,14 @@ func (h Handler) listProfiles(snapshot manager.DashboardSnapshot) string {
 			continue
 		}
 		role := ui.DashboardRole(p, snapshot.EligibleIDs[p.ID])
-		next := ""
+		markers := ""
 		if role == ui.RoleStandby && p.ID == snapshot.CandidateID {
-			next = " [Next]"
+			markers = " [Next]"
 		}
-		lines = append(lines, fmt.Sprintf("- `%s`%s · %s · %s", p.Name, next, role, ui.HealthLabel(p, now)))
+		if p.Priority {
+			markers += " ★"
+		}
+		lines = append(lines, fmt.Sprintf("- `%s`%s · %s · %s", p.Name, markers, role, ui.HealthLabel(p, now)))
 	}
 	if len(lines) == 0 {
 		return "No saved " + h.Label + " profiles."

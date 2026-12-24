@@ -23,6 +23,7 @@ func editProfile(ctx context.Context, c providerCommands, command string, args [
 	if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "-") {
 		return usage
 	}
+	priority := len(args) == 2 && args[1] == "--priority"
 	var interval time.Duration
 	switch command {
 	case "usage":
@@ -35,11 +36,11 @@ func editProfile(ctx context.Context, c providerCommands, command string, args [
 			return err
 		}
 	case "enable":
-		if len(args) != 1 && (len(args) != 2 || args[1] != "--clear-hold" && (agy || args[1] != "--clear-bad")) {
+		if !priority && len(args) != 1 && (len(args) != 2 || args[1] != "--clear-hold" && (agy || args[1] != "--clear-bad")) {
 			return usage
 		}
 	case "disable":
-		if len(args) != 1 && (len(args) != 3 || args[1] != "--for") {
+		if !priority && len(args) != 1 && (len(args) != 3 || args[1] != "--for") {
 			return usage
 		}
 	case "rename":
@@ -95,6 +96,19 @@ func editProfile(ctx context.Context, c providerCommands, command string, args [
 			account, err = m.Restore(ctx, name)
 		}
 	case "enable", "disable":
+		if priority {
+			set := command == "enable"
+			if byID {
+				account, err = m.SetPriorityByID(ctx, id, set)
+			} else {
+				account, err = m.SetPriority(ctx, name, set)
+			}
+			if err == nil && !jsonOutput {
+				_, err = fmt.Fprintf(out, "%s\t%s\tpriority=%t\n", account.Provider, account.Name, account.Priority)
+				return err
+			}
+			break
+		}
 		action = "Enabled"
 		if command == "disable" {
 			action = "Disabled"

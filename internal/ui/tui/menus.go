@@ -16,6 +16,8 @@ const (
 	clearBad
 	captureWorking
 	acknowledgeRestart
+	setPriority
+	clearPriority
 )
 
 type item struct {
@@ -25,8 +27,8 @@ type item struct {
 
 var backToSettings = item{0, "< Back to Settings", "Return to the settings sections."}
 
-// Settings rows point to their submenus. All other keys are also direct
-// dashboard shortcuts. Never interpret another menu's shortcut here.
+// Settings rows point to their submenus. Keep menu-specific keys such
+// as P scoped to the current menu.
 var menus = map[byte][]item{
 	keyF2: {
 		{'N', "Sign in to an account", "Choose OpenAI Codex or Google Antigravity."},
@@ -35,6 +37,7 @@ var menus = map[byte][]item{
 		{'L', "Rename selected profile...", "Give this profile a readable local name."},
 		{'A', "Activate selected account", "Activate this login for the shared home or relay."},
 		{'R', "Switch to [Next]", "Activate the next eligible standby."},
+		{'P', "Set priority", "Prefer this profile when eligible for a switch."},
 		{'E', "Enable or disable account", "Include or exclude this profile from rotation."},
 		{'M', "Start a one-hour hold", "Pause rotation and scheduled checks for one hour."},
 		{'C', "Clear holds and errors", "Clear holds and failure counts. Keep usage data."},
@@ -126,6 +129,13 @@ func (d *dashboard) menu(key byte) {
 		p, _ := d.selected()
 		d.panel.id = p.ID
 		d.panel.nextID = d.selectedNextID()
+		if key == keyF2 {
+			// A background refresh must never reverse the displayed action.
+			d.panel.action = setPriority
+			if p.Priority {
+				d.panel.action = clearPriority
+			}
+		}
 	}
 }
 
@@ -212,6 +222,9 @@ func (d *dashboard) menuKey(key byte) (byte, bool) {
 		if key == 'R' && v.nextID != d.selectedNextID() {
 			d.panel = panel{kind: panelNotice, text: "Next profile changed. Review the list again."}
 			return 0, false
+		}
+		if key == 'P' && v.kind == keyF2 {
+			key = v.action
 		}
 		d.panel = panel{}
 		return key, true

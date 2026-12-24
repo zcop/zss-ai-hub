@@ -165,6 +165,9 @@ func (d *dashboard) menuValue(key byte) string {
 }
 
 func (d *dashboard) menuRow(entry item, width int, selected bool) string {
+	if entry.key == 'P' && d.panel.action == clearPriority {
+		entry.title = "Clear priority"
+	}
 	prefix := "  "
 	if entry.key != 0 && d.panel.kind != keyF5 {
 		key := string(entry.key)
@@ -223,6 +226,9 @@ func (d *dashboard) dashboardFrame(lines []string, width int) string {
 	d.overlay(lines, 2+m.end-m.first, m.left, m.span, border("+"+padRule(position, m.span-2)+"+"))
 	entry := menu[v.offset]
 	hint := entry.hint
+	if entry.key == 'P' && v.action == clearPriority {
+		hint = "Return this profile to normal rotation."
+	}
 	if v.kind == keyF6 && d.autoStart && (entry.key == 'X' || entry.key == '9') {
 		hint = "Auto-start is on. Either service starts both."
 	}

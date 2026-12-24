@@ -39,6 +39,7 @@ func (m *Manager) newRecord(name, home string) record {
 
 const profileQuery = `
 	SELECT p.id, p.provider, p.name, p.enabled, p.home_path, p.credential_path,
+		EXISTS(SELECT 1 FROM settings WHERE key=p.provider||'.priority.'||p.id AND value='true'),
 		o.status, o.checked_at, o.auth_mode, o.file_digest, o.identity_digest,
 		o.last_token_refresh, o.expires_at, p.removed_at, p.cooldown_until, a.profile_id IS NOT NULL,
 		l.health, l.http_status, l.checked_at, l.next_check_at, l.retry_at, COALESCE(l.consecutive_failures, 0),
@@ -71,7 +72,7 @@ func scanRecord(adapter Provider, row interface{ Scan(...any) error }) (record, 
 	var workHome, workCredential sql.NullString
 	var storedDigest []byte
 	var holds, hint, probe, start, limit string
-	err := row.Scan(&r.ID, &r.Provider, &r.Name, &r.Enabled, &r.home, &r.credential,
+	err := row.Scan(&r.ID, &r.Provider, &r.Name, &r.Enabled, &r.home, &r.credential, &r.Priority,
 		&r.Status, &r.CheckedAt, &r.AuthMode, &r.digest, &r.identity,
 		&r.LastTokenRefresh, &r.ExpiresAt, &r.RemovedAt, &r.CooldownUntil, &r.Active,
 		&health, &status, &checked, &next, &retry, &failures, &snapshot, &r.busyUntil, &relayHealth, &relayStatus, &relayTime,

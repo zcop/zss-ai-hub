@@ -137,17 +137,23 @@ func (m *Manager) tryRelayRetry(ctx context.Context, target RelayBinding, starte
 	}
 	next, err := m.chooseStandbyFrom(ctx, tx, candidates, current.Name, policy, "", requireProxy)
 	if err == nil && next.ID == "" && reset.rejected.IsZero() {
+		// The reset check stops at the first usable standby. Try priority
+		// profiles first without probing any extra accounts.
+		var ordinary []string
 		for _, r := range candidates {
 			if m.resetStandbyDue(r, now) {
 				ok, checkErr := m.proxyStandbyEligible(ctx, tx, r.ID, true, requireProxy)
 				if checkErr != nil {
 					return nil, confirmed, errors.Join(checkErr, tx.Commit())
 				}
-				if ok {
+				if ok && r.Priority {
 					reset.profiles = append(reset.profiles, r.ID)
+				} else if ok {
+					ordinary = append(ordinary, r.ID)
 				}
 			}
 		}
+		reset.profiles = append(reset.profiles, ordinary...)
 		if len(reset.profiles) > 0 {
 			reset.rejected, reset.policy = current.Relay.CheckedAt, policy
 			return nil, confirmed, tx.Commit()

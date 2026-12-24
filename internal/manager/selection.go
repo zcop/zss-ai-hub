@@ -236,33 +236,41 @@ func bestStandby(records []record, current string, policy SwitchPolicy, now time
 }
 
 func rankStandby(records []record, current, strategy string, quota func(record) (SelectionQuota, bool)) int {
-	// Flat is the default predictable policy. Walk the profile list from the
-	// current entry and wrap at the end. Keep round-robin as a compatibility
-	// spelling for older saved policies.
-	if strategy == "flat" || strategy == "round-robin" {
-		for i, r := range records {
-			_, eligible := quota(r)
-			if !eligible || r.Name <= current {
-				continue
-			}
-			return i
+	// Finish ranking marked profiles first. Flat must wrap within that
+	// group, and Smart must only compare balances within the same group.
+	for _, priority := range []bool{true, false} {
+		if best := rankStandbyGroup(records, current, strategy, priority, quota); best >= 0 {
+			return best
 		}
-		for i, r := range records {
-			_, eligible := quota(r)
-			if !eligible {
-				continue
-			}
-			return i
-		}
-		return -1
 	}
+	return -1
+}
 
-	candidates := make([]standbyCandidate, 0, len(records))
+func rankStandbyGroup(records []record, current, strategy string, priority bool, quota func(record) (SelectionQuota, bool)) int {
+	flat := strategy == "flat" || strategy == "round-robin"
+	wrap := -1
+	var candidates []standbyCandidate
 	weeklyKnown := false
-	for i, r := range records {
+	for i := range records {
+		if records[i].Priority != priority {
+			continue
+		}
+		r := records[i]
 		q, eligible := quota(r)
 		if !eligible {
 			continue
+		}
+		if flat {
+			if r.Name > current {
+				return i
+			}
+			if wrap < 0 {
+				wrap = i
+			}
+			continue
+		}
+		if candidates == nil {
+			candidates = make([]standbyCandidate, 0, len(records))
 		}
 		// Only the requested family can supply ranking evidence. Some
 		// providers use the minimum of both windows for eligibility.
@@ -273,7 +281,7 @@ func rankStandby(records []record, current, strategy string, quota func(record) 
 		candidates = append(candidates, standbyCandidate{i, q})
 	}
 	if len(candidates) == 0 {
-		return -1
+		return wrap
 	}
 	if weeklyKnown {
 		best := -1

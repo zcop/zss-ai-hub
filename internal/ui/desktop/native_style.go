@@ -26,7 +26,7 @@ type nativeStyle struct {
 	icons                                  struct {
 		refresh, usage, swap, cloud, arrow, people                                                *widget.Icon
 		add, folder, down, key, edit, activate, power, hold, restore, remove, back, done, forward *widget.Icon
-		info, search, close                                                                       *widget.Icon
+		info, search, close, star, unstar                                                         *widget.Icon
 	}
 }
 
@@ -65,6 +65,8 @@ func newNativeStyle() nativeStyle {
 	s.icons.info = mustIcon(icons.ActionInfoOutline)
 	s.icons.search = mustIcon(icons.ActionSearch)
 	s.icons.close = mustIcon(icons.NavigationClose)
+	s.icons.star = mustIcon(icons.ToggleStar)
+	s.icons.unstar = mustIcon(icons.ToggleStarBorder)
 	return s
 }
 

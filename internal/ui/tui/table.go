@@ -61,11 +61,19 @@ func (d *dashboard) tableRow(l layout, p manager.Profile, selected, next bool, n
 	if next {
 		suffix = nextTag
 	}
-	name := middle(p.Name, l.name-len(suffix))
-	if p.Provider == agyID {
-		name = "AGY " + middle(p.Name, l.name-4-len(suffix))
+	// Reserve one terminal cell for the priority star. Keep the selection,
+	// active/disabled marker and [Next] visible even on narrow terminals.
+	prefix := cell(cursor+active, "")
+	room := l.name - len(suffix)
+	if p.Priority {
+		prefix += cell("★", "1;33")
+		room--
 	}
-	line := cell(cursor+active+" "+name, "") + cell(suffix, "1;36")
+	name := middle(p.Name, room)
+	if p.Provider == agyID {
+		name = "AGY " + middle(p.Name, room-4)
+	}
+	line := prefix + cell(" "+name, "") + cell(suffix, "1;36")
 	role := d.role(p)
 	roleText := role.String()
 	if p.Provider == agyID && p.Enabled && !p.Active && p.Status == "saved" && p.Live == nil {
@@ -74,7 +82,7 @@ func (d *dashboard) tableRow(l layout, p manager.Profile, selected, next bool, n
 	if role == roleDisabled {
 		roleText = "-"
 	}
-	line += cell(strings.Repeat(" ", l.name-len(name)-len(suffix))+l.gap+centered(roleText, roleWidth)+l.gap, "")
+	line += cell(strings.Repeat(" ", room-len(name))+l.gap+centered(roleText, roleWidth)+l.gap, "")
 	// Keep the health color confined to the label, including on the inverse row.
 	left := (l.health - len(label)) / 2
 	line += cell(strings.Repeat(" ", left), "") + cell(label, healthColor(p, label))

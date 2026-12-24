@@ -93,6 +93,7 @@ var helpSections = []helpSection{
 	{"Reading the table", []shortcut{
 		{">", "Selected row"},
 		{"*", "Active login"},
+		{"★", "Priority (F2 then P)"},
 		{"Standby", "Eligible to switch in"},
 		{"Out", "Outside rotation"},
 		{"Usage", "Quota left [5h][weekly]"},

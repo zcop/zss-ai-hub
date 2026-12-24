@@ -27,6 +27,7 @@ type Profile struct {
 	Provider               string               `json:"provider"`
 	Name                   string               `json:"name"`
 	Enabled                bool                 `json:"enabled"`
+	Priority               bool                 `json:"priority"`
 	Status                 string               `json:"status"`
 	AuthMode               string               `json:"auth_mode,omitempty"`
 	CheckedAt              time.Time            `json:"checked_at"`

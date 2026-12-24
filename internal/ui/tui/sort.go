@@ -51,9 +51,15 @@ func (d *dashboard) ensureVisibleSort() {
 	}
 }
 
-// Keep missing or cached readings last in both directions. Ties always
-// use ascending name order, independent of the selected sort direction.
+// Keep priority profiles first. Within each group, missing or cached
+// readings stay last and ties use ascending name order in both directions.
 func (d *dashboard) compare(a, b manager.Profile, now time.Time) int {
+	if a.Priority != b.Priority {
+		if a.Priority {
+			return -1
+		}
+		return 1
+	}
 	value := 0
 	switch column := orders[d.order]; column {
 	case "name":

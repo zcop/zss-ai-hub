@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -75,6 +76,7 @@ type dashboardUpdate struct {
 	proxy                *nativeProxySnapshot
 	err                  error
 	weekly, startup      string
+	priorityNotice       string
 	focus                profileRef
 	accountAction, saved bool
 }
@@ -190,7 +192,9 @@ func (ui *nativeUI) applySnapshot(update dashboardUpdate) {
 	ui.data = update.data
 	if update.focus.id != "" {
 		ui.selected = update.focus
-		ui.filter.SetText("")
+		if update.priorityNotice == "" {
+			ui.filter.SetText("")
+		}
 	}
 	if len(ui.data.Accounts) == 0 {
 		ui.filter.SetText("")
@@ -270,7 +274,9 @@ func (ui *nativeUI) handleClicks(gtx layout.Context) {
 }
 
 func (ui *nativeUI) frame(gtx layout.Context) {
-	ui.handleClicks(gtx)
+	if !ui.contextInput(gtx) {
+		ui.handleClicks(gtx)
+	}
 	select {
 	case update := <-ui.result:
 		ui.applyUpdate(update)
@@ -280,6 +286,8 @@ func (ui *nativeUI) frame(gtx layout.Context) {
 	if ui.accounts.dialog != nil || ui.accounts.menu != nil {
 		defer ui.accountOverlay(gtx)
 		gtx = gtx.Disabled()
+	} else if ui.proxy == nil {
+		event.Op(gtx.Ops, &ui.rows)
 	}
 	paint.Fill(gtx.Ops, ui.theme.Bg)
 	// Age and reset labels are local. Redrawing never requests a live check.

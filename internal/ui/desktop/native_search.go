@@ -16,12 +16,19 @@ import (
 func (ui *nativeUI) filterProfiles() {
 	query := strings.ToLower(strings.TrimSpace(ui.filter.Text()))
 	ui.visible = nil
+	var regular []*nativeAccount
 	for i := range ui.data.Accounts {
 		p := &ui.data.Accounts[i]
 		if query == "" || strings.Contains(strings.ToLower(p.Name), query) || strings.Contains(strings.ToLower(p.Provider), query) {
-			ui.visible = append(ui.visible, p)
+			if p.Priority {
+				ui.visible = append(ui.visible, p)
+			} else {
+				regular = append(regular, p)
+			}
 		}
 	}
+	// Preserve catalog order within each group and keep the manager's Next.
+	ui.visible = append(ui.visible, regular...)
 	if ui.selectedAccount() == nil {
 		ui.selected = profileRef{}
 		ui.list.Position = layout.Position{}

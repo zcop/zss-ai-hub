@@ -191,6 +191,10 @@ func (d *dashboard) confirmKey(key byte) operation {
 	case '1', 'W', '0', '8', '3', 'X', moveMonitorHere, startLegacy, stopLegacy, linkLegacy, unlinkLegacy:
 		return d.changeService(action, autoStart)
 	}
+	return d.updateProfile(action, id, provider)
+}
+
+func (d *dashboard) updateProfile(action byte, id, provider string) operation {
 	d.busy = true
 	d.message = "Updating profile"
 	return d.profileAction(provider, func(ctx context.Context, m *manager.Manager) string {
@@ -198,6 +202,12 @@ func (d *dashboard) confirmKey(key byte) operation {
 		var err error
 		var result string
 		switch action {
+		case setPriority, clearPriority:
+			p, err = m.SetPriorityByID(ctx, id, action == setPriority)
+			result = "Cleared priority for"
+			if p.Priority {
+				result = "Set priority for"
+			}
 		case 'B', 'b':
 			p, err = m.SetEnabledByID(ctx, id, action == 'b')
 			result = "Disabled"

@@ -132,6 +132,9 @@ func listAccounts(ctx context.Context, id string, out io.Writer, mode string, js
 	}
 	for _, account := range accounts {
 		status := accountLabel(account)
+		if account.Priority {
+			status += " [Priority]"
+		}
 		if _, err := fmt.Fprintf(out, "%s\t%s\t%s\n", account.Provider, account.Name, status); err != nil {
 			return err
 		}

@@ -20,6 +20,9 @@ type accountRequest struct {
 }
 
 func (a accountRequest) interactive() bool { return a.kind == "login" || a.kind == "relogin" }
+func (a accountRequest) priorityChange() bool {
+	return a.kind == "set-priority" || a.kind == "clear-priority"
+}
 
 func (a accountRequest) arguments() []string {
 	if a.provider != "codex" && a.provider != "antigravity" {
@@ -85,6 +88,10 @@ func (a accountRequest) arguments() []string {
 		}
 	case "remove":
 		return []string{"remove", a.provider, "@" + a.id}
+	case "set-priority":
+		return []string{"enable", a.provider, "@" + a.id, "--priority"}
+	case "clear-priority":
+		return []string{"disable", a.provider, "@" + a.id, "--priority"}
 	case "clear-bad":
 		if agy {
 			return nil
@@ -174,13 +181,17 @@ func weeklySummary(raw []byte) (string, error) {
 // A successful write and a successful re-read are separate events. Never
 // invite a second sign-in because the catalog read after the first one failed.
 func (ui *nativeUI) submitAccount(a accountRequest) {
-	if ui.busy != "" || ui.accounts.dialog == nil {
+	d := ui.accounts.dialog
+	if ui.busy != "" || d == nil && !a.priorityChange() {
 		return
 	}
-	d := ui.accounts.dialog
 	args := a.arguments()
 	if args == nil {
-		d.err = "Check the profile and selected options."
+		if d != nil {
+			d.err = "Check the profile and selected options."
+		} else {
+			ui.err = "This profile is unavailable."
+		}
 		return
 	}
 	run := ui.run
@@ -192,8 +203,10 @@ func (ui *nativeUI) submitAccount(a accountRequest) {
 		run = ui.signIn
 	}
 	ctx, cancel := context.WithCancel(ui.ctx)
-	d.cancelRun = cancel
-	d.err = ""
+	if d != nil {
+		d.cancelRun = cancel
+		d.err = ""
+	}
 	ui.busy = "Saving changes…"
 	if a.interactive() {
 		ui.busy = "Waiting for sign-in…"
@@ -225,6 +238,12 @@ func (ui *nativeUI) submitAccount(a accountRequest) {
 				update.err = errors.New("The command finished without a matching profile. Refresh to check the result.")
 			} else {
 				update.saved = true
+				if a.priorityChange() {
+					update.priorityNotice = "Priority set"
+					if a.kind == "clear-priority" {
+						update.priorityNotice = "Priority cleared"
+					}
+				}
 				if a.kind != "remove" {
 					update.focus = profileRef{a.provider, result.Account.ID}
 				}
@@ -250,6 +269,11 @@ func (ui *nativeUI) sendUpdate(update dashboardUpdate) {
 }
 
 func (ui *nativeUI) finishAccount(update dashboardUpdate) {
+	if update.priorityNotice != "" && update.err == nil {
+		ui.accounts.notice = update.priorityNotice
+		ui.accounts.noticeUntil = time.Now().Add(4 * time.Second)
+		return
+	}
 	d := ui.accounts.dialog
 	if d == nil {
 		return

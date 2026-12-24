@@ -230,6 +230,13 @@ func (d *dashboard) action(key byte) operation {
 		d.confirmAction(map[byte]byte{2: '1', 23: 'W', 24: '0'}[key])
 	case 'e', 'E':
 		d.confirmAction('B')
+	case setPriority, clearPriority:
+		p, ok := d.selected()
+		if !ok {
+			d.message = "Select a profile first."
+			return nil
+		}
+		return d.updateProfile(key, p.ID, p.Provider)
 	case 'm', 'M', 'd', 'D':
 		d.confirmAction(key)
 	case 'c', 'C':

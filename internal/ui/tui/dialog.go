@@ -3,10 +3,10 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
-// The terminal renders ASCII text with optional trusted SGR spans. Remove
-// styling before slicing a background row by terminal column.
+// Strip trusted SGR spans before dimming the background.
 func dimLines(lines []string, color bool) {
 	for i, line := range lines {
 		line = sgrStyle.ReplaceAllString(line, "")
@@ -18,9 +18,11 @@ func dimLines(lines []string, color bool) {
 }
 
 func (d *dashboard) overlay(lines []string, y, left, span int, content string) {
-	behind := sgrStyle.ReplaceAllString(lines[y], "")
-	before := fmt.Sprintf("%-*s", left, behind[:min(len(behind), left)])
-	after := behind[min(len(behind), left+span):]
+	// User text is sanitized to ASCII. Trusted markers such as ★ also
+	// occupy one column, but may take several bytes to encode.
+	behind := []rune(sgrStyle.ReplaceAllString(lines[y], ""))
+	before := fmt.Sprintf("%-*s", left, string(behind[:min(len(behind), left)]))
+	after := string(behind[min(len(behind), left+span):])
 	lines[y] = d.paint(before, "2") + content + d.paint(after, "2")
 }
 
@@ -73,7 +75,7 @@ func (d *dashboard) modal(title string, lines []string, span int, hint string) s
 	heading := " " + middle(title, span-9) + " "
 	d.overlay(background, top, left, span, border("+"+padRule(heading, span-7)+"[x]--+"))
 	for i, line := range lines {
-		n := len(sgrStyle.ReplaceAllString(line, ""))
+		n := utf8.RuneCountInString(sgrStyle.ReplaceAllString(line, ""))
 		if n > span-4 {
 			line = clipped(sgrStyle.ReplaceAllString(line, ""), span-4)
 		}

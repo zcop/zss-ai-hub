@@ -66,6 +66,7 @@ type nativeAccount struct {
 	Label         string       `json:"label"`
 	Health        string       `json:"health"`
 	Enabled       bool         `json:"enabled"`
+	Priority      bool         `json:"priority"`
 	Active        bool         `json:"active"`
 	Next          bool         `json:"next"`
 	Eligible      bool         `json:"eligible"`

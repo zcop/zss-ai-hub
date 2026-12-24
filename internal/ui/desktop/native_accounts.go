@@ -67,6 +67,20 @@ func (ui *nativeUI) openAccount(kind string) {
 	ui.accounts.menu = nil
 	ui.accounts.notice = ""
 	ui.accounts.weekly = ""
+	if kind == "set-priority" || kind == "clear-priority" || kind == "check" {
+		p := ui.selectedAccount()
+		if p == nil {
+			return
+		}
+		if kind == "check" {
+			if p.Enabled {
+				ui.start(action{Action: kind, ID: p.ID, Provider: p.Provider})
+			}
+		} else {
+			ui.submitAccount(accountRequest{kind: kind, provider: p.Provider, id: p.ID})
+		}
+		return
+	}
 	d := &profileDialog{kind: kind, initialFocus: true}
 	d.name.SingleLine, d.name.Submit = true, true
 	d.path.SingleLine, d.path.Submit = true, true
