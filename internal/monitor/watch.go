@@ -74,6 +74,10 @@ func WatchRefresh(m *manager.Manager, watch QuotaWatch) Refresh {
 				}
 				checkpointLoaded = true
 			}
+			beforePositions := []manager.LogPosition(nil)
+			if canCheckpoint {
+				beforePositions = append(beforePositions, checkpoint.Positions()...)
+			}
 			hint := watch.Poll(target.Home)
 			// Keep the old cursor when a triggered usage check cannot be
 			// scheduled. The next monitor tick must retry the same evidence
@@ -82,6 +86,9 @@ func WatchRefresh(m *manager.Manager, watch QuotaWatch) Refresh {
 				nextHint = time.Now().Add(time.Minute)
 				err = m.ScheduleWatchedUsage(ctx, target)
 				if err != nil {
+					if canCheckpoint {
+						checkpoint.Load(beforePositions)
+					}
 					nextHint = time.Time{}
 				}
 			}

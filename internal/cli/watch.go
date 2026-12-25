@@ -101,6 +101,7 @@ func quotaWatchCommand(ctx context.Context, args []string, out io.Writer, asJSON
 			} else {
 				cursor.Reset()
 			}
+			beforePositions := append([]manager.LogPosition(nil), cursor.Positions()...)
 			result.Event = cursor.Poll(target.Home)
 			if result.Event {
 				result.Outcome = "observed"
@@ -110,6 +111,7 @@ func quotaWatchCommand(ctx context.Context, args []string, out io.Writer, asJSON
 				switch {
 				case errors.Is(err, manager.ErrProfileBusy):
 					result.Outcome = "check_delayed"
+					cursor.Load(beforePositions)
 				case errors.Is(err, manager.ErrUsageDiscarded):
 					result.Outcome = "selection_changed"
 				case err != nil && evaluation.Reason == "":

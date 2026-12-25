@@ -88,6 +88,29 @@ func (m *Manager) CompleteWorkerTurn(ctx context.Context, session, request, back
 	return nil
 }
 
+// AbortWorkerTurn clears a turn that failed before the native process could
+// receive its prompt. This is only for validated pre-delivery failures such as
+// missing history or a worker that could not start.
+func (m *Manager) AbortWorkerTurn(ctx context.Context, session, request string) error {
+	if !validRelayTurnID(session) || !validRelayTurnID(request) {
+		return ErrWorkerTurnMissing
+	}
+	result, err := m.db.ExecContext(ctx, `UPDATE relay_turns SET state='acknowledged',
+		acknowledged_at=? WHERE provider=? AND session_id=? AND request_id=? AND state='pending'`,
+		time.Now().UTC(), m.provider.ID(), session, request)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return ErrWorkerTurnMissing
+	}
+	return nil
+}
+
 // AcknowledgeWorkerTurn clears the oldest unresolved turn for a frontend.
 // This is an explicit user action after reviewing an uncertain result.
 func (m *Manager) AcknowledgeWorkerTurn(ctx context.Context, session string) error {

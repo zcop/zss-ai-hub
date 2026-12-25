@@ -35,6 +35,7 @@ type workerTurns struct {
 type workerTurnJournal interface {
 	BeginWorkerTurn(context.Context, string, string, manager.WorkerTarget) error
 	CompleteWorkerTurn(context.Context, string, string, string) error
+	AbortWorkerTurn(context.Context, string, string) error
 	AcknowledgeWorkerTurn(context.Context, string) error
 }
 
@@ -77,6 +78,11 @@ func (t *workerTurns) run(ctx context.Context, prompt, request string) (worker.R
 	}
 	if t.journalStarted {
 		if err != nil {
+			if preDeliveryWorkerError(err) {
+				_ = t.journal.AbortWorkerTurn(ctx, t.frontendSession, t.request)
+				t.journalStarted = false
+				return worker.Result{}, err
+			}
 			return worker.Result{}, errors.Join(err, errTurnUncertain)
 		}
 		if err := t.journal.CompleteWorkerTurn(ctx, t.frontendSession, t.request, result.Conversation); err != nil {
@@ -84,6 +90,11 @@ func (t *workerTurns) run(ctx context.Context, prompt, request string) (worker.R
 		}
 	}
 	return result, err
+}
+
+func preDeliveryWorkerError(err error) bool {
+	return errors.Is(err, worker.ErrWorkerStart) || errors.Is(err, worker.ErrHistory) ||
+		errors.Is(err, worker.ErrConversationBusy)
 }
 
 func (t *workerTurns) acknowledge(ctx context.Context) string {
