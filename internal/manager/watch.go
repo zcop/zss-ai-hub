@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"zss.local/zai/internal/manager/provider"
 )
 
 // WatchTarget binds the log cursor to one installed login. An intervening
@@ -46,18 +48,32 @@ func (m *Manager) watchTarget(q rowQuerier) (WatchTarget, error) {
 			return WatchTarget{}, nil
 		}
 	}
-	home, err := m.configuredHome(q)
-	if err != nil {
-		return WatchTarget{}, err
-	}
 	var target WatchTarget
-	err = q.QueryRow(`SELECT a.profile_id, w.home_path,
-		COALESCE((SELECT max(id) FROM switch_history WHERE provider=a.provider),0)
-		FROM active_profiles a JOIN working_homes w ON w.profile_id=a.profile_id AND w.provider=a.provider
-		JOIN profiles p ON p.id=a.profile_id WHERE a.provider=? AND w.home_path=?
-		AND p.enabled=1 AND p.removed_at IS NULL
-		AND (p.cooldown_until IS NULL OR julianday(p.cooldown_until)<=julianday(?))`,
-		m.provider.ID(), home, time.Now().UTC()).Scan(&target.ID, &target.Home, &target.Activation)
+	var err error
+	now := time.Now().UTC()
+	if _, worker := m.provider.(provider.Worker); worker {
+		// Native workers run directly from the selected profile home. They do
+		// not bind that home through working_homes, which is the shared-home
+		// binding used by Codex's standalone mode.
+		err = q.QueryRow(`SELECT a.profile_id, p.home_path,
+			COALESCE((SELECT max(id) FROM switch_history WHERE provider=a.provider),0)
+			FROM active_profiles a JOIN profiles p ON p.id=a.profile_id
+			WHERE a.provider=? AND p.enabled=1 AND p.removed_at IS NULL
+			AND (p.cooldown_until IS NULL OR julianday(p.cooldown_until)<=julianday(?))`,
+			m.provider.ID(), now).Scan(&target.ID, &target.Home, &target.Activation)
+	} else {
+		home, homeErr := m.configuredHome(q)
+		if homeErr != nil {
+			return WatchTarget{}, homeErr
+		}
+		err = q.QueryRow(`SELECT a.profile_id, w.home_path,
+			COALESCE((SELECT max(id) FROM switch_history WHERE provider=a.provider),0)
+			FROM active_profiles a JOIN working_homes w ON w.profile_id=a.profile_id AND w.provider=a.provider
+			JOIN profiles p ON p.id=a.profile_id WHERE a.provider=? AND w.home_path=?
+			AND p.enabled=1 AND p.removed_at IS NULL
+			AND (p.cooldown_until IS NULL OR julianday(p.cooldown_until)<=julianday(?))`,
+			m.provider.ID(), home, now).Scan(&target.ID, &target.Home, &target.Activation)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return WatchTarget{}, nil
 	}

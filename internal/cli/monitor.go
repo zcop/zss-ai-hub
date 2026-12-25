@@ -8,6 +8,7 @@ import (
 
 	"zss.local/zai/internal/diagnostics"
 	"zss.local/zai/internal/monitor"
+	"zss.local/zai/internal/providers/antigravity"
 	"zss.local/zai/internal/providers/codex"
 	"zss.local/zai/internal/services"
 )
@@ -29,10 +30,12 @@ func monitorCommand(ctx context.Context, command string, args []string, out io.W
 		}
 		defer agy.Close()
 		refresh := m.MonitorRefresh
+		agyRefresh := agy.MonitorRefresh
 		if monitor.WatchRequested() {
 			refresh = monitor.WatchRefresh(m, &codex.QuotaLogWatch{})
+			agyRefresh = monitor.WatchRefresh(agy, &antigravity.QuotaLogWatch{})
 		}
-		return monitor.Run(ctx, root, diagnostics.MonitorRefresh(refresh), diagnostics.MonitorRefresh(agy.MonitorRefresh))
+		return monitor.Run(ctx, root, diagnostics.MonitorRefresh(refresh), diagnostics.MonitorRefresh(agyRefresh))
 	}
 	args, jsonOutput := splitJSON(args)
 	if command == "start" {
