@@ -26,10 +26,11 @@ func agyTerminalLaunch(ctx context.Context, args []string, terminal manager.Term
 	if terminal.In == nil || terminal.Out == nil {
 		return errors.New("Antigravity terminal bridge needs an interactive terminal")
 	}
-	model, conversation, workspace, err := parseAGYTerminalArgs(args)
+	options, err := parseAGYTerminalOptions(args)
 	if err != nil {
 		return err
 	}
+	model, conversation, workspace := options.model, options.conversation, options.workspace
 	root, err := managerRoot()
 	if err != nil {
 		return err
@@ -83,20 +84,23 @@ func agyTerminalLaunch(ctx context.Context, args []string, terminal manager.Term
 	enc := json.NewEncoder(inputWriter)
 	dec := json.NewDecoder(outputReader)
 	for {
-		if _, err := fmt.Fprint(terminal.Out, "> "); err != nil {
-			return err
-		}
-		prompt, err := readLine(ctx)
-		if errors.Is(err, io.EOF) {
-			_ = inputWriter.Close()
-			return nil
-		}
-		if err != nil {
-			_ = inputWriter.Close()
-			return err
-		}
-		if strings.TrimSpace(prompt) == "" {
-			continue
+		prompt := options.prompt
+		if prompt == "" {
+			if _, err := fmt.Fprint(terminal.Out, "> "); err != nil {
+				return err
+			}
+			prompt, err = readLine(ctx)
+			if errors.Is(err, io.EOF) {
+				_ = inputWriter.Close()
+				return nil
+			}
+			if err != nil {
+				_ = inputWriter.Close()
+				return err
+			}
+			if strings.TrimSpace(prompt) == "" {
+				continue
+			}
 		}
 		if err := enc.Encode(map[string]any{
 			"event":      "user",
@@ -156,6 +160,10 @@ func agyTerminalLaunch(ctx context.Context, args []string, terminal manager.Term
 				break
 			}
 		}
+		if options.oneShot {
+			return nil
+		}
+		options.prompt = ""
 	}
 }
 
@@ -187,43 +195,71 @@ func (e agyTerminalEvent) workerEvent() worker.Event {
 	}
 }
 
-func parseAGYTerminalArgs(args []string) (model, conversation, workspace string, err error) {
-	workspace, err = os.Getwd()
+type agyTerminalOptions struct {
+	model, conversation, workspace string
+	prompt                         string
+	oneShot                        bool
+}
+
+func parseAGYTerminalOptions(args []string) (agyTerminalOptions, error) {
+	workspace, err := os.Getwd()
 	if err != nil {
-		return "", "", "", err
+		return agyTerminalOptions{}, err
 	}
+	options := agyTerminalOptions{workspace: workspace}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch arg {
 		case "--model", "-m":
 			if i+1 >= len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "-") {
-				return "", "", "", errors.New("agy wrapper requires a model value after --model")
+				return agyTerminalOptions{}, errors.New("agy wrapper requires a model value after --model")
 			}
-			model = args[i+1]
+			options.model = args[i+1]
 			i++
 		case "--conversation", "--resume", "-r":
 			if i+1 >= len(args) || !worker.ValidID(args[i+1]) {
-				return "", "", "", errors.New("agy wrapper requires a UUID after --conversation")
+				return agyTerminalOptions{}, errors.New("agy wrapper requires a UUID after --conversation")
 			}
-			conversation = args[i+1]
+			options.conversation = args[i+1]
 			i++
 		case "--cd":
 			if i+1 >= len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "-") {
-				return "", "", "", errors.New("agy wrapper requires a directory after --cd")
+				return agyTerminalOptions{}, errors.New("agy wrapper requires a directory after --cd")
 			}
-			workspace, err = filepath.Abs(args[i+1])
+			options.workspace, err = filepath.Abs(args[i+1])
 			if err != nil {
-				return "", "", "", err
+				return agyTerminalOptions{}, err
 			}
 			i++
-		case "--", "--help", "-h", "--version", "login", "logout", "models", "usage":
-			return "", "", "", errors.New("use the native agy command for administrative options")
+		case "--print", "--prompt", "-p":
+			if options.oneShot || i+1 >= len(args) || args[i+1] == "" {
+				return agyTerminalOptions{}, errors.New("agy wrapper requires one prompt after --print")
+			}
+			options.prompt, options.oneShot = args[i+1], true
+			i++
+		case "--prompt-interactive", "-i":
+			// The bridge is interactive by default. Accept the native alias
+			// so a shell wrapper does not bypass profile routing.
+		case "--", "--help", "-h", "--version", "login", "logout", "models", "usage", "acp", "agentview":
+			return agyTerminalOptions{}, errors.New("use the native agy command for administrative options")
+		case "--continue", "-c":
+			return agyTerminalOptions{}, errors.New("agy wrapper cannot infer the last conversation; use --conversation UUID")
 		default:
-			return "", "", "", fmt.Errorf("agy wrapper does not support option %q yet", arg)
+			return agyTerminalOptions{}, fmt.Errorf("agy wrapper does not support option %q yet", arg)
 		}
 	}
-	if !filepath.IsAbs(workspace) {
-		return "", "", "", errors.New("agy wrapper requires an absolute workspace")
+	if !filepath.IsAbs(options.workspace) {
+		return agyTerminalOptions{}, errors.New("agy wrapper requires an absolute workspace")
 	}
-	return model, conversation, workspace, nil
+	return options, nil
+}
+
+// Keep the small parser API available for callers that only need the relay
+// identity and workspace fields.
+func parseAGYTerminalArgs(args []string) (model, conversation, workspace string, err error) {
+	options, err := parseAGYTerminalOptions(args)
+	if err != nil {
+		return "", "", "", err
+	}
+	return options.model, options.conversation, options.workspace, nil
 }

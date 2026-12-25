@@ -89,9 +89,10 @@ Usage: zai [command]
       --model claude-* and --model gpt-* use other. The model never changes the saved policy.
       A family hold requires a recognized model. Resume across profiles requires shared history.
       Send //zai help as a user message for local relay commands. Use //zai acknowledge after an uncertain turn.
-  _agy [--model NAME] [--conversation UUID] [--cd DIRECTORY]
+  _agy [--model NAME] [--conversation UUID] [--cd DIRECTORY] [-p PROMPT]
       Terminal bridge used by an installed AGY shell wrapper. The native AGY
       command remains available for login, models and other administrative actions.
+      -p/--print runs one routed turn and exits. Use --conversation UUID for resume.
   login codex <profile> [--device-auth | --with-api-key] [--activate] [--json]
   relogin codex <profile|@id> [--device-auth] [--activate] [--json]
       Browser sign-in supports automatic or pasted callbacks on Linux/macOS.
