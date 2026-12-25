@@ -44,18 +44,24 @@ func setupShellOnStart(ctx context.Context, m *manager.Manager) string {
 		result, err = configureShellFiles(ctx, name, "enable", true)
 		return err
 	})
+	var notice string
 	switch {
 	case errors.Is(err, errShellConflict), errors.Is(err, errShellMarkers):
-		return "Custom codex wrapper kept. Check zai status shell."
+		notice = "Custom codex wrapper kept. Check zai status shell."
 	case err != nil:
-		return "Shell setup failed. Check zai status shell."
+		notice = "Shell setup failed. Check zai status shell."
 	case missingCodex:
-		return "Shell ready. Codex must be on your terminal PATH."
+		notice = "Shell ready. Codex must be on your terminal PATH."
 	case result.Changed:
-		return "ZAI linked to codex. Open a new terminal."
-	default:
-		return ""
+		notice = "ZAI linked to codex. Open a new terminal."
 	}
+	if agy := setupAGYShellOnStart(ctx); agy != "" {
+		if notice != "" {
+			notice += "\n"
+		}
+		notice += agy
+	}
+	return notice
 }
 
 // A desktop launcher may find its sibling CLI outside the shell's PATH.

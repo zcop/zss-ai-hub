@@ -1,0 +1,446 @@
+package antigravity
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
+	"zss.local/zai/internal/providers/antigravity/worker"
+)
+
+// GeminiBackend runs one selected native AGY worker turn. It must keep
+// provider credentials and profile homes behind this interface. The gateway
+// supplies a sink that pauses only for a decision answer.
+type GeminiBackend interface {
+	RunGeminiTurn(context.Context, GeminiRequest, worker.EventSink) (worker.Result, error)
+}
+
+// ManagerGeminiBackend adapts the manager's native worker selector to the
+// Gemini HTTP frontend. The frontend owns its conversation ID while the
+// worker keeps the corresponding private history in the selected profile.
+type ManagerGeminiBackend struct {
+	Selector  Selector
+	Workspace string
+
+	mu       sync.Mutex
+	sessions map[string]*workerTurns
+}
+
+func NewManagerGeminiBackend(selector Selector, workspace string) *ManagerGeminiBackend {
+	return &ManagerGeminiBackend{Selector: selector, Workspace: workspace, sessions: make(map[string]*workerTurns)}
+}
+
+func (b *ManagerGeminiBackend) RunGeminiTurn(ctx context.Context, request GeminiRequest, sink worker.EventSink) (worker.Result, error) {
+	if b == nil || b.Selector == nil {
+		return worker.Result{}, errors.New("Antigravity manager backend is unavailable")
+	}
+	if !worker.ValidID(request.Conversation) {
+		return worker.Result{}, errors.New("AGY request has an invalid conversation ID")
+	}
+	b.mu.Lock()
+	turns := b.sessions[request.Conversation]
+	if turns == nil {
+		// Do not bind a new frontend conversation to a profile history before
+		// its first turn. Native AGY creates the worker history after delivery.
+		turns = newWorkerTurns(ctx, b.Selector, b.Workspace, request.Model, "", "", true)
+		b.sessions[request.Conversation] = turns
+	}
+	turns.model = request.Model
+	b.mu.Unlock()
+	return turns.runStream(ctx, request.Prompt, uuid.NewString(), sink)
+}
+
+// CloseGeminiSession releases the worker process associated with a frontend
+// conversation after its HTTP turn has completed or failed.
+func (b *ManagerGeminiBackend) CloseGeminiSession(id string) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	turns := b.sessions[id]
+	delete(b.sessions, id)
+	b.mu.Unlock()
+	if turns != nil {
+		turns.session.Close()
+	}
+}
+
+// Close releases all private worker sessions when the gateway process exits.
+func (b *ManagerGeminiBackend) Close() {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	sessions := b.sessions
+	b.sessions = make(map[string]*workerTurns)
+	b.mu.Unlock()
+	for _, turns := range sessions {
+		turns.session.Close()
+	}
+}
+
+// ListenGeminiGateway opens an authenticated loopback listener. The caller
+// should run ServeGeminiGateway in a goroutine and close it with the context.
+func ListenGeminiGateway() (net.Listener, error) {
+	return net.Listen("tcp", "127.0.0.1:0")
+}
+
+// ServeGeminiGateway serves the native AGY Gemini endpoint until ctx is
+// canceled or the listener fails. The listener is always closed on return.
+func ServeGeminiGateway(ctx context.Context, listener net.Listener, backend GeminiBackend, token string) error {
+	if listener == nil {
+		return errors.New("AGY gateway listener is nil")
+	}
+	if token == "" {
+		return errors.New("AGY gateway token is empty")
+	}
+	gateway := NewGeminiGateway(backend, token)
+	gateway.setContext(ctx)
+	server := &http.Server{Handler: gateway, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer listener.Close()
+	defer gateway.Close()
+	if closer, ok := backend.(interface{ Close() }); ok {
+		defer closer.Close()
+	}
+	go func() {
+		<-ctx.Done()
+		shutdown, stop := context.WithTimeout(context.Background(), 2*time.Second)
+		defer stop()
+		_ = server.Shutdown(shutdown)
+	}()
+	err := server.Serve(listener)
+	if errors.Is(err, http.ErrServerClosed) || ctx.Err() != nil {
+		return nil
+	}
+	return fmt.Errorf("AGY gateway stopped: %w", err)
+}
+
+type gatewayDecision struct {
+	answer   chan string
+	cancel   chan struct{}
+	callID   string
+	once     sync.Once
+	answered atomic.Bool
+}
+
+const gatewayDecisionTimeout = 10 * time.Minute
+
+type gatewaySession struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	events chan worker.Event
+
+	mu       sync.Mutex
+	pending  *gatewayDecision
+	finished bool
+	reply    strings.Builder
+}
+
+// GeminiGateway is an authenticated loopback handler for AGY's native
+// Gemini HTTP/SSE frontend. A session survives the first HTTP request while a
+// picker is displayed, allowing AGY's callback request to submit the answer.
+type GeminiGateway struct {
+	Backend GeminiBackend
+	Token   string
+	base    context.Context
+
+	mu       sync.Mutex
+	sessions map[string]*gatewaySession
+}
+
+func NewGeminiGateway(backend GeminiBackend, token string) *GeminiGateway {
+	return &GeminiGateway{Backend: backend, Token: token, base: context.Background(), sessions: make(map[string]*gatewaySession)}
+}
+
+func (g *GeminiGateway) setContext(ctx context.Context) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	g.base = ctx
+}
+
+// Close cancels all frontend sessions, including an ACP worker paused on a
+// picker. It is called when the local HTTP server shuts down.
+func (g *GeminiGateway) Close() {
+	g.mu.Lock()
+	sessions := make([]*gatewaySession, 0, len(g.sessions))
+	for _, session := range g.sessions {
+		sessions = append(sessions, session)
+	}
+	g.sessions = make(map[string]*gatewaySession)
+	g.mu.Unlock()
+	for _, session := range sessions {
+		g.finishSession(session)
+	}
+}
+
+func (g *GeminiGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if g.Backend == nil {
+		http.Error(w, "AGY backend is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if g.Token != "" && !g.authorized(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	body := http.MaxBytesReader(w, r.Body, GeminiMaxRequestBytes+1)
+	data, err := io.ReadAll(body)
+	if err != nil {
+		http.Error(w, "invalid AGY request", http.StatusBadRequest)
+		return
+	}
+	if len(data) > GeminiMaxRequestBytes {
+		http.Error(w, "AGY request is too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	request, err := ParseGeminiRequest(r.URL.Path, data)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if request.Answer != "" {
+		g.answer(w, r, request)
+		return
+	}
+	g.start(w, r, request)
+}
+
+func (g *GeminiGateway) authorized(r *http.Request) bool {
+	want := []byte(g.Token)
+	for _, got := range []string{r.Header.Get("x-goog-api-key"), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")} {
+		if subtle.ConstantTimeCompare([]byte(got), want) == 1 {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *GeminiGateway) start(w http.ResponseWriter, r *http.Request, request GeminiRequest) {
+	g.mu.Lock()
+	if _, exists := g.sessions[request.Conversation]; exists {
+		g.mu.Unlock()
+		http.Error(w, "AGY conversation already has an active request", http.StatusConflict)
+		return
+	}
+	ctx, cancel := context.WithCancel(g.base)
+	session := &gatewaySession{ctx: ctx, cancel: cancel, events: make(chan worker.Event, 32)}
+	g.sessions[request.Conversation] = session
+	g.mu.Unlock()
+	g.run(session, request)
+	g.stream(w, r, request.Conversation, session)
+}
+
+func (g *GeminiGateway) run(session *gatewaySession, request GeminiRequest) {
+	go func() {
+		defer close(session.events)
+		sink := func(ctx context.Context, event worker.Event) (string, error) {
+			if event.Kind != "question" && event.Kind != "permission" {
+				if !g.emit(session, event) {
+					if ctx.Err() != nil {
+						return "", ctx.Err()
+					}
+					return "", session.ctx.Err()
+				}
+				return "", nil
+			}
+			decision := &gatewayDecision{answer: make(chan string, 1), cancel: make(chan struct{})}
+			decision.callID = uuid.NewString()
+			event.ToolCallID = decision.callID
+			session.mu.Lock()
+			if session.pending != nil {
+				session.mu.Unlock()
+				return "", errors.New("multiple AGY decisions are pending")
+			}
+			session.pending = decision
+			session.mu.Unlock()
+			timer := time.AfterFunc(gatewayDecisionTimeout, func() {
+				decision.once.Do(func() { close(decision.cancel) })
+				g.finish(request.Conversation, session)
+			})
+			defer func() {
+				// A picker is allowed to span two HTTP requests, but an abandoned
+				// client must not leave an ACP process blocked forever.
+				timer.Stop()
+				session.mu.Lock()
+				if session.pending == decision {
+					session.pending = nil
+				}
+				session.mu.Unlock()
+			}()
+			select {
+			case session.events <- event:
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-session.ctx.Done():
+				return "", session.ctx.Err()
+			}
+			select {
+			case answer := <-decision.answer:
+				if session.ctx.Err() != nil {
+					return "", session.ctx.Err()
+				}
+				if answer == "" {
+					return "", errors.New("AGY decision answer is empty")
+				}
+				return answer, nil
+			case <-decision.cancel:
+				return "", errors.New("AGY decision cancelled")
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-session.ctx.Done():
+				return "", session.ctx.Err()
+			}
+		}
+		result, err := g.Backend.RunGeminiTurn(session.ctx, request, sink)
+		if err != nil {
+			g.emit(session, worker.Event{Kind: "error"})
+			return
+		}
+		g.emit(session, worker.Event{Kind: "result", Conversation: result.Conversation, Text: g.finalText(session, result.Response), Status: "SUCCESS"})
+	}()
+}
+
+func (g *GeminiGateway) finalText(session *gatewaySession, reply string) string {
+	session.mu.Lock()
+	streamed := session.reply.String()
+	session.mu.Unlock()
+	if streamed == "" || reply == "" {
+		return reply
+	}
+	if strings.HasPrefix(reply, streamed) {
+		return reply[len(streamed):]
+	}
+	if strings.HasSuffix(streamed, reply) {
+		return ""
+	}
+	return "\n" + reply
+}
+
+func (g *GeminiGateway) emit(session *gatewaySession, event worker.Event) bool {
+	if event.Kind == "text" && event.Text != "" {
+		session.mu.Lock()
+		session.reply.WriteString(event.Text)
+		session.mu.Unlock()
+	}
+	select {
+	case session.events <- event:
+		return true
+	case <-session.ctx.Done():
+		return false
+	}
+}
+
+func (g *GeminiGateway) answer(w http.ResponseWriter, r *http.Request, request GeminiRequest) {
+	g.mu.Lock()
+	session := g.sessions[request.Conversation]
+	g.mu.Unlock()
+	if session == nil {
+		http.Error(w, "AGY decision is no longer pending", http.StatusGone)
+		return
+	}
+	session.mu.Lock()
+	decision := session.pending
+	session.mu.Unlock()
+	if decision == nil {
+		http.Error(w, "AGY decision is no longer pending", http.StatusConflict)
+		return
+	}
+	if request.AnswerID != "" && request.AnswerID != decision.callID {
+		http.Error(w, "AGY decision belongs to another request", http.StatusConflict)
+		return
+	}
+	if session.ctx.Err() != nil || !decision.answered.CompareAndSwap(false, true) {
+		http.Error(w, "AGY decision is no longer pending", http.StatusConflict)
+		return
+	}
+	select {
+	case decision.answer <- request.Answer:
+	case <-r.Context().Done():
+		decision.answered.Store(false)
+		http.Error(w, "AGY request cancelled", http.StatusRequestTimeout)
+		return
+	}
+	g.stream(w, r, request.Conversation, session)
+}
+
+func (g *GeminiGateway) stream(w http.ResponseWriter, r *http.Request, id string, session *gatewaySession) {
+	out := NewGeminiStream(w)
+	keepalive := time.NewTicker(30 * time.Second)
+	defer keepalive.Stop()
+	for {
+		select {
+		case event, ok := <-session.events:
+			if !ok {
+				g.finish(id, session)
+				return
+			}
+			if event.Kind == "error" {
+				_ = out.Error("The AGY worker could not complete this turn.")
+				g.finish(id, session)
+				return
+			}
+			if err := out.Event(event, event.Kind == "result"); err != nil {
+				session.cancel()
+				g.finish(id, session)
+				return
+			}
+			if event.Kind == "question" || event.Kind == "permission" || event.Kind == "result" {
+				if event.Kind == "result" {
+					g.finish(id, session)
+				}
+				return
+			}
+		case <-r.Context().Done():
+			// A picker intentionally outlives the first HTTP request. For a
+			// normal stream, canceling the client must stop the worker.
+			session.mu.Lock()
+			pending := session.pending != nil
+			session.mu.Unlock()
+			if !pending {
+				g.finish(id, session)
+			}
+			return
+		case <-keepalive.C:
+			if err := out.KeepAlive(); err != nil {
+				session.cancel()
+				g.finish(id, session)
+				return
+			}
+		}
+	}
+}
+
+func (g *GeminiGateway) finish(id string, session *gatewaySession) {
+	g.mu.Lock()
+	if g.sessions[id] == session {
+		delete(g.sessions, id)
+	}
+	g.mu.Unlock()
+	g.finishSession(session)
+}
+
+func (g *GeminiGateway) finishSession(session *gatewaySession) {
+	session.mu.Lock()
+	pending := session.pending
+	session.pending = nil
+	session.mu.Unlock()
+	if pending != nil {
+		pending.once.Do(func() { close(pending.cancel) })
+	}
+	session.cancel()
+}

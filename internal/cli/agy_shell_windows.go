@@ -28,7 +28,19 @@ type windowsAGYShellStatus struct {
 
 var errShellUnsupported = errors.New("Codex shell integration requires Linux, WSL or macOS")
 
-func setupShellOnStart(context.Context, *manager.Manager) string { return errShellUnsupported.Error() }
+func setupShellOnStart(ctx context.Context, _ *manager.Manager) string {
+	if _, err := exec.LookPath("agy.exe"); err != nil {
+		return errShellUnsupported.Error()
+	}
+	state, err := configureWindowsAGYShell(ctx, "enable")
+	if err != nil {
+		return "AGY shell setup failed. Check zai status agy-shell."
+	}
+	if state.Changed {
+		return "ZAI linked the native AGY frontend. Open a new PowerShell or CMD window."
+	}
+	return ""
+}
 
 func shellCommand(context.Context, string, []string, manager.Terminal) error {
 	return errShellUnsupported
@@ -250,7 +262,7 @@ func windowsAGYPowerShell(zai, real string) string {
 		"    if ($first -in @('login','logout','models','usage','agent','agents','agentview','acp','changelog','conversations','help','install','mcp','plugin','plugins','remote-control','server','update','mic-serve','--help','-h','--version')) {\n" +
 		"        & $realAgyExecutable @Arguments\n" +
 		"    } else {\n" +
-		"        & $zaiAgyExecutable _agy @Arguments\n" +
+		"        & $zaiAgyExecutable _agy-native @Arguments\n" +
 		"    }\n" +
 		"    $global:LASTEXITCODE = $LASTEXITCODE\n" +
 		"}\n" + agyPowerShellEnd + "\n"
@@ -285,7 +297,7 @@ func windowsAGYCmd() string {
 		"if /I \"%~1\"==\"--help\" goto native\r\n" +
 		"if /I \"%~1\"==\"-h\" goto native\r\n" +
 		"if /I \"%~1\"==\"--version\" goto native\r\n" +
-		"\"%ZAI_AGY_ZAI%\" _agy %*\r\n" +
+		"\"%ZAI_AGY_ZAI%\" _agy-native %*\r\n" +
 		"set \"ZAI_AGY_EXIT=%ERRORLEVEL%\"\r\n" +
 		"goto done\r\n" +
 		":native\r\n\"%ZAI_AGY_REAL%\" %*\r\n" +

@@ -90,8 +90,8 @@ Usage: zai [command]
       A family hold requires a recognized model. Resume across profiles requires shared history.
       Send //zai help as a user message for local relay commands. Use //zai acknowledge after an uncertain turn.
   _agy [--model NAME] [--conversation UUID] [--cd DIRECTORY] [-p PROMPT]
-      Terminal bridge used by an installed AGY shell wrapper. The native AGY
-      command remains available for login, models and other administrative actions.
+      Compatibility terminal bridge for scripted callers. Installed AGY shell
+      integration uses the native AGY frontend through ZAI's local gateway.
       -p/--print runs one routed turn and exits. Use --conversation UUID for resume.
   login codex <profile> [--device-auth | --with-api-key] [--activate] [--json]
   relogin codex <profile|@id> [--device-auth] [--activate] [--json]
@@ -288,6 +288,8 @@ func run(ctx context.Context, command string, args []string, terminal manager.Te
 		return bashLaunch(ctx, args, terminal)
 	case "_agy":
 		return agyTerminalLaunch(ctx, args, terminal)
+	case "_agy-native":
+		return agyNativeLaunch(ctx, args, terminal)
 	case "restart":
 		return daemonCommand(ctx, command, args, terminal.Out)
 	case relay.ChildCommand:

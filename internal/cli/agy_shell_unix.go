@@ -30,6 +30,20 @@ type agyShellStatus struct {
 	Changed   bool `json:"changed"`
 }
 
+func setupAGYShellOnStart(ctx context.Context) string {
+	if _, err := exec.LookPath("agy"); err != nil {
+		return ""
+	}
+	state, err := configureAGYShellFiles(ctx, defaultShell(), "enable")
+	if err != nil {
+		return "AGY shell setup failed. Check zai status agy-shell."
+	}
+	if state.Changed {
+		return "ZAI linked the native AGY frontend. Open a new terminal."
+	}
+	return ""
+}
+
 func agyShellCommand(ctx context.Context, command string, args []string, terminal manager.Terminal) error {
 	args, asJSON := splitJSON(args)
 	if len(args) > 0 && args[0] == "agy-shell" {
@@ -76,12 +90,12 @@ func agyShellBlock(kind string, launcher string) string {
             command agy "$@"
             ;;
         *)
-            command zai _agy "$@"
+            command zai _agy-native "$@"
             ;;
     esac
 }
 ` + agyEnd + "\n"
-	return strings.Replace(block, "command zai _agy", "command "+launcher+" _agy", 1)
+	return strings.Replace(block, "command zai _agy-native", "command "+launcher+" _agy-native", 1)
 }
 
 func configureAGYShellFiles(ctx context.Context, name, command string) (agyShellStatus, error) {
