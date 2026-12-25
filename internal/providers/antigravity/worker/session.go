@@ -77,6 +77,14 @@ func (s *Session) BindConversation(ctx context.Context, id string, home func(con
 }
 
 func (s *Session) Turn(ctx context.Context, prompt string) (Result, error) {
+	return s.TurnStream(ctx, prompt, nil)
+}
+
+// TurnStream is the event-capable counterpart to Turn. A streaming process
+// owns the ACP session and calls sink for each safe live update. The session
+// lock remains held while a decision is pending, so profile switching and
+// concurrent prompts cannot detach the worker from its conversation.
+func (s *Session) TurnStream(ctx context.Context, prompt string, sink EventSink) (Result, error) {
 	if !s.mu.TryLock() {
 		return Result{}, ErrConversationBusy
 	}
@@ -94,16 +102,26 @@ func (s *Session) Turn(ctx context.Context, prompt string) (Result, error) {
 		if s.config.Conversation != "" {
 			cfg.Conversation = s.config.Conversation
 		}
-		if s.process != nil && cfg != s.config {
+		_, streaming := s.process.(StreamingProcess)
+		if s.process != nil && (cfg != s.config || streaming != (sink != nil)) {
 			s.release()
 		}
 		if s.process == nil {
-			if err := s.open(ctx, cfg); err != nil {
+			if err := s.open(ctx, cfg, sink != nil); err != nil {
 				s.release()
 				return err
 			}
 		}
-		result, err = s.process.Turn(ctx, prompt)
+		if sink != nil {
+			stream, ok := s.process.(StreamingProcess)
+			if !ok {
+				s.release()
+				return ErrWorkerStart
+			}
+			result, err = stream.TurnStream(ctx, prompt, sink)
+		} else {
+			result, err = s.process.Turn(ctx, prompt)
+		}
 		if err != nil {
 			s.release()
 			return err
@@ -131,7 +149,7 @@ func (s *Session) Turn(ctx context.Context, prompt string) (Result, error) {
 	return result, nil
 }
 
-func (s *Session) open(ctx context.Context, cfg Config) error {
+func (s *Session) open(ctx context.Context, cfg Config, streaming bool) error {
 	if id := cfg.Conversation; id != "" {
 		lease, err := acquireLease(s.Root, id)
 		if err != nil {
@@ -145,6 +163,9 @@ func (s *Session) open(ctx context.Context, cfg Config) error {
 	start := s.Start
 	if start == nil {
 		start = StartNative
+		if streaming {
+			start = StartACP
+		}
 	}
 	p, err := start(ctx, cfg)
 	if err != nil {

@@ -81,8 +81,9 @@ Usage: zai [command]
   enable agy <profile|@id> [--clear-hold [--family gemini|other]] [--json]
   disable agy <profile|@id> [--for <duration> [--family gemini|other]] [--json]
   remove|restore agy <profile|@id> [--json]
-  launch agy --relay [--conversation UUID] [--session UUID] [--model NAME]
+  launch agy --relay [--conversation UUID] [--session UUID] [--model NAME] [--stream]
       Native worker. Reads stream-json user events from stdin.
+      Add --stream to forward live text, tool activity and structured decisions.
       A session enables crash-safe turn tracking. Each ordinary user event must include a UUID request_id.
       For reporting failures, --model gemini-* identifies the Gemini quota family.
       --model claude-* and --model gpt-* use other. The model never changes the saved policy.

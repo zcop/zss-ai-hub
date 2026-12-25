@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -34,6 +35,25 @@ type nativeProcess struct {
 // StartNative starts an unmodified agent in a profile's private HOME. Its
 // lifetime belongs to the caller, independent of the startup context.
 func StartNative(ctx context.Context, cfg Config) (Process, error) {
+	if cfg.Protocol == "acp" {
+		return StartACP(ctx, cfg)
+	}
+	if cfg.Protocol != "" && cfg.Protocol != "stream-json" {
+		return nil, ErrWorkerStart
+	}
+	args := []string{"--no-server", "--disable-slash-commands", "--input-format", "stream-json", "--output-format", "stream-json"}
+	if cfg.Model != "" {
+		args = append(args, "--model", cfg.Model)
+	}
+	if cfg.Conversation != "" {
+		args = append(args, "--conversation", cfg.Conversation)
+	}
+	return startProcess(ctx, cfg, args)
+}
+
+// Both protocols must run with the same private home, history mapping and
+// process lifetime. In particular ACP must not inherit ambient credentials.
+func startProcess(ctx context.Context, cfg Config, args []string) (*nativeProcess, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -42,32 +62,25 @@ func StartNative(ctx context.Context, cfg Config) (Process, error) {
 	}
 	path, err := exec.LookPath(cfg.Binary)
 	if err != nil || !filepath.IsAbs(path) {
-		return nil, errors.New("cannot find the Antigravity CLI")
+		return nil, fmt.Errorf("%w: Antigravity CLI is unavailable", ErrWorkerStart)
 	}
 	home := filepath.Dir(cfg.Home)
 	info, err := os.Lstat(cfg.Home)
 	if err != nil || !info.IsDir() || cfg.Home != filepath.Join(home, ".gemini") ||
 		!filepath.IsAbs(home) || !filepath.IsAbs(cfg.Workspace) {
-		return nil, errors.New("invalid Antigravity profile or workspace")
+		return nil, fmt.Errorf("%w: invalid profile or workspace", ErrWorkerStart)
 	}
-	args := []string{"--no-server", "--disable-slash-commands", "--input-format", "stream-json", "--output-format", "stream-json"}
-	if cfg.Model != "" {
-		if strings.HasPrefix(cfg.Model, "-") || strings.ContainsAny(cfg.Model, "\x00\r\n") {
-			return nil, errors.New("invalid Antigravity model")
-		}
-		args = append(args, "--model", cfg.Model)
+	if strings.HasPrefix(cfg.Model, "-") || strings.ContainsAny(cfg.Model, "\x00\r\n") {
+		return nil, fmt.Errorf("%w: invalid model", ErrWorkerStart)
 	}
-	if cfg.Conversation != "" {
-		if !nativeConversation(cfg.Conversation, "") {
-			return nil, errors.New("invalid Antigravity conversation ID")
-		}
-		args = append(args, "--conversation", cfg.Conversation)
+	if cfg.Conversation != "" && !ValidID(cfg.Conversation) {
+		return nil, ErrHistory
 	}
 	cmd := exec.Command(path, args...)
 	if cfg.History.Source != "" {
 		cmd, err = cfg.History.Command(path, args)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: invalid history mapping", ErrWorkerStart)
 		}
 	}
 	cmd.Dir = cfg.Workspace

@@ -18,7 +18,7 @@ var (
 	ErrWorkerFailed     = errors.New("Antigravity worker stopped, review any tool effects before continuing")
 	ErrWorkerStart      = errors.New("cannot start the Antigravity worker, check the CLI and workspace")
 	ErrWorkerStream     = fmt.Errorf("incomplete response stream: %w", ErrWorkerFailed)
-	ErrWorkerProtocol   = fmt.Errorf("invalid stream-json response: %w", ErrWorkerFailed)
+	ErrWorkerProtocol   = fmt.Errorf("invalid worker response: %w", ErrWorkerFailed)
 	ErrWorkerMismatch   = fmt.Errorf("unexpected conversation ID: %w", ErrWorkerFailed)
 	ErrQuotaRejected    = fmt.Errorf("model quota rejected: %w", ErrWorkerFailed)
 	ErrHistory          = errors.New("conversation unavailable in this profile, switch back or start a new chat")
@@ -32,6 +32,7 @@ type Config struct {
 	CredentialVersion                            string `json:"-"`
 	History                                      history.Mapping
 	Binary, Workspace, Home, Conversation, Model string
+	Protocol                                     string
 	Profile                                      string
 	Activation                                   int64
 }

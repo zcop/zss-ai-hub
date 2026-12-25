@@ -30,7 +30,7 @@ func (c agyCommands) run(ctx context.Context, command string, args []string, t m
 		return err
 	}
 	var name, model, id, session string
-	var noBrowser bool
+	var noBrowser, stream bool
 	if len(args) > 0 {
 		name = args[0]
 	}
@@ -88,10 +88,18 @@ func (c agyCommands) run(ctx context.Context, command string, args []string, t m
 	case "enable", "disable", "rename", "remove", "restore":
 		return editProfile(ctx, c, command, args, t.Out, asJSON)
 	case "launch":
-		if name != "--relay" || asJSON || len(args)%2 == 0 || t.In == nil {
+		if name != "--relay" || asJSON || t.In == nil {
 			return unsupported
 		}
-		for i := 1; i < len(args); i += 2 {
+		for i := 1; i < len(args); {
+			if args[i] == "--stream" {
+				stream = true
+				i++
+				continue
+			}
+			if i+1 >= len(args) {
+				return unsupported
+			}
 			v := args[i+1]
 			switch {
 			case args[i] == "--conversation" && id == "" && worker.ValidID(v):
@@ -103,6 +111,7 @@ func (c agyCommands) run(ctx context.Context, command string, args []string, t m
 			default:
 				return unsupported
 			}
+			i += 2
 		}
 	default:
 		return unsupported
@@ -148,6 +157,9 @@ func (c agyCommands) run(ctx context.Context, command string, args []string, t m
 		dir, err := os.Getwd()
 		if err != nil {
 			return err
+		}
+		if stream {
+			return agyrelay.ServeSessionStream(ctx, m, dir, model, id, session, t.In, t.Out)
 		}
 		return agyrelay.ServeSession(ctx, m, dir, model, id, session, t.In, t.Out)
 	case "switch":

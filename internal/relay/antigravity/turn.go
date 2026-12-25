@@ -24,6 +24,7 @@ type workerTurns struct {
 	catalog                  Selector
 	session                  worker.Session
 	workspace, model, family string
+	stream                   bool
 	frontendSession, request string
 	journal                  workerTurnJournal
 	journalStarted           bool
@@ -39,8 +40,9 @@ type workerTurnJournal interface {
 	AcknowledgeWorkerTurn(context.Context, string) error
 }
 
-func newWorkerTurns(ctx context.Context, m Selector, workspace, model, conversation, frontendSession string) *workerTurns {
+func newWorkerTurns(ctx context.Context, m Selector, workspace, model, conversation, frontendSession string, stream bool) *workerTurns {
 	t := &workerTurns{catalog: m, workspace: workspace, model: model, family: antigravity.ModelFamily(model), frontendSession: frontendSession}
+	t.stream = stream
 	if journal, ok := m.(workerTurnJournal); ok && frontendSession != "" {
 		t.journal = journal
 	}
@@ -55,7 +57,7 @@ func newWorkerTurns(ctx context.Context, m Selector, workspace, model, conversat
 	return t
 }
 
-func (t *workerTurns) run(ctx context.Context, prompt, request string) (worker.Result, error) {
+func (t *workerTurns) runStream(ctx context.Context, prompt, request string, sink worker.EventSink) (worker.Result, error) {
 	if t.bindErr != nil {
 		return worker.Result{}, t.bindErr
 	}
@@ -70,7 +72,7 @@ func (t *workerTurns) run(ctx context.Context, prompt, request string) (worker.R
 	}
 	t.expectedID = id
 	t.target = manager.WorkerTarget{}
-	result, err := t.session.Turn(ctx, prompt)
+	result, err := t.session.TurnStream(ctx, prompt, sink)
 	if t.target.ID != "" && ctx.Err() == nil {
 		// The turn lock is released. A stale or rejected report must
 		// never hide the original failure or cause a prompt replay.
@@ -174,9 +176,14 @@ func (t *workerTurns) selectWorker(ctx context.Context) (worker.Config, error) {
 		t.journalStarted = true
 	}
 	t.target = target
+	protocol := "stream-json"
+	if t.stream {
+		protocol = "acp"
+	}
 	return worker.Config{
 		CredentialVersion: target.CredentialVersion, Profile: target.ID, Activation: target.Activation,
 		Home: home, History: mapping, Workspace: t.workspace, Model: t.model,
+		Protocol: protocol,
 	}, nil
 }
 
