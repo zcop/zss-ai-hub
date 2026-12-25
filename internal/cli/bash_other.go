@@ -1,4 +1,4 @@
-//go:build !linux && !darwin
+//go:build !linux && !darwin && !windows
 
 package cli
 
@@ -17,6 +17,10 @@ func setupShellOnStart(context.Context, *manager.Manager) string {
 
 func shellCommand(context.Context, string, []string, manager.Terminal) error {
 	return errShellUnsupported
+}
+
+func agyShellCommand(context.Context, string, []string, manager.Terminal) error {
+	return errors.New("AGY shell integration requires Linux, WSL or macOS")
 }
 
 func bashLaunch(context.Context, []string, manager.Terminal) error {

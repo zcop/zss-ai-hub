@@ -89,6 +89,9 @@ Usage: zai [command]
       --model claude-* and --model gpt-* use other. The model never changes the saved policy.
       A family hold requires a recognized model. Resume across profiles requires shared history.
       Send //zai help as a user message for local relay commands. Use //zai acknowledge after an uncertain turn.
+  _agy [--model NAME] [--conversation UUID] [--cd DIRECTORY]
+      Terminal bridge used by an installed AGY shell wrapper. The native AGY
+      command remains available for login, models and other administrative actions.
   login codex <profile> [--device-auth | --with-api-key] [--activate] [--json]
   relogin codex <profile|@id> [--device-auth] [--activate] [--json]
       Browser sign-in supports automatic or pasted callbacks on Linux/macOS.
@@ -181,6 +184,8 @@ Usage: zai [command]
   enable|disable features <dashboard|auto-refresh|log-watch|proxy|weekly-start|auto-start>... [--json]
       weekly-start is enabled by default and pings eligible full-balance Codex profiles.
   enable|disable|status shell [--json]   Manage the detected Bash or Zsh codex function
+  enable|disable|status agy-shell [--json]
+      Manage the optional AGY terminal bridge wrapper for the current OS shell.
   status shell --init                   Print the function for this shell
   enable|disable|status bash [--json]    Manage the Bash function explicitly
   enable bash --replace-codex-cli-manager
@@ -246,6 +251,8 @@ func run(ctx context.Context, command string, args []string, terminal manager.Te
 				return featureCommand(ctx, command, normalized[1:], terminal.Out, asJSON)
 			case "bash", "shell":
 				return shellCommand(ctx, command, args, terminal)
+			case "agy-shell":
+				return agyShellCommand(ctx, command, args, terminal)
 			case "proxy":
 				return proxyCommand(ctx, command, args, terminal.Out)
 			}
@@ -278,6 +285,8 @@ func run(ctx context.Context, command string, args []string, terminal manager.Te
 		return err
 	case "_codex":
 		return bashLaunch(ctx, args, terminal)
+	case "_agy":
+		return agyTerminalLaunch(ctx, args, terminal)
 	case "restart":
 		return daemonCommand(ctx, command, args, terminal.Out)
 	case relay.ChildCommand:

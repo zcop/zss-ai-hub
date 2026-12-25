@@ -1,0 +1,152 @@
+//go:build linux || darwin
+
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"golang.org/x/sys/unix"
+	"zss.local/zai/internal/manager"
+)
+
+const (
+	agyBegin = "# >>> zai agy >>>"
+	agyEnd   = "# <<< zai agy <<<"
+)
+
+var agyShellConflict = regexp.MustCompile(`(?m)^[ \t]*(?:function[ \t]+agy(?:[ \t(]|$)|agy[ \t]*\([ \t]*\)|alias[ \t]+(?:-[a-zA-Z]+[ \t]+)?['"]?agy=|(?:source|\.)[ \t]+<\([^\n]*agy[^\n]*\))`)
+
+type agyShellStatus struct {
+	Installed bool `json:"installed"`
+	Changed   bool `json:"changed"`
+}
+
+func agyShellCommand(ctx context.Context, command string, args []string, terminal manager.Terminal) error {
+	args, asJSON := splitJSON(args)
+	if len(args) > 0 && args[0] == "agy-shell" {
+		args = args[1:]
+	}
+	if len(args) != 0 {
+		return errors.New("usage: zai enable|disable|status agy-shell [--json]")
+	}
+	if command == "enable" {
+		if path, err := exec.LookPath("agy"); err != nil || path == "" {
+			return errors.New("cannot find the native agy command on PATH")
+		}
+	}
+	name := defaultShell()
+	state, err := configureAGYShellFiles(ctx, name, command)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return json.NewEncoder(terminal.Out).Encode(map[string]any{"agy_shell": state})
+	}
+	message := "AGY wrapper absent"
+	if state.Installed {
+		message = "AGY wrapper installed"
+	}
+	if state.Changed {
+		message += "\nOpen a new terminal."
+	}
+	_, err = fmt.Fprintln(terminal.Out, message)
+	return err
+}
+
+func agyShellBlock(_ string, launcher string) string {
+	block := "\n" + agyBegin + "\n" + `function agy {
+    case "${1-}" in
+        login|logout|models|usage|agent|agents|changelog|conversations|help|install|mcp|plugin|plugins|remote-control|server|update|mic-serve|--help|-h|--version)
+            command agy "$@"
+            ;;
+        *)
+            command zai _agy "$@"
+            ;;
+    esac
+}
+` + agyEnd + "\n"
+	return strings.Replace(block, "command zai _agy", "command "+launcher+" _agy", 1)
+}
+
+func configureAGYShellFiles(ctx context.Context, name, command string) (agyShellStatus, error) {
+	if name != "bash" && name != "zsh" {
+		return agyShellStatus{}, errors.New("automatic AGY shell integration supports Bash and Zsh")
+	}
+	if command != "enable" && command != "disable" && command != "status" {
+		return agyShellStatus{}, errors.New("invalid AGY shell action")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return agyShellStatus{}, errors.New("set HOME to an absolute path before configuring the AGY shell")
+	}
+	dir, err := os.Open(home)
+	if err != nil {
+		return agyShellStatus{}, errors.New("cannot open home directory for AGY shell configuration")
+	}
+	defer dir.Close()
+	if command != "status" && unix.Flock(int(dir.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+		return agyShellStatus{}, errors.New("cannot lock home directory for AGY shell configuration, retry later")
+	}
+	files, err := shellFiles(home, name)
+	if err != nil {
+		return agyShellStatus{}, err
+	}
+	launcher, err := shellLauncher()
+	if err != nil {
+		return agyShellStatus{}, err
+	}
+	block := []byte(agyShellBlock(files[0].kind, launcher))
+	var result agyShellStatus
+	for i := range files {
+		contents, info, err := readShellFile(files[i].path)
+		if err != nil {
+			return agyShellStatus{}, err
+		}
+		if bytes.Contains(contents, []byte(agyBegin)) || bytes.Contains(contents, []byte(agyEnd)) {
+			if !bytes.Contains(contents, block) || bytes.Count(contents, []byte(agyBegin)) != 1 || bytes.Count(contents, []byte(agyEnd)) != 1 {
+				return agyShellStatus{}, errors.New("edited or duplicate ZAI AGY markers, review the shell wrapper")
+			}
+		}
+		installed := bytes.Contains(contents, block)
+		if !installed && agyShellConflict.Match(contents) {
+			return agyShellStatus{}, errors.New("another AGY wrapper or alias exists in your shell startup file, review it before configuring ZAI")
+		}
+		if i == 0 {
+			result.Installed = installed
+		}
+		if command == "status" || installed == (command == "enable") {
+			continue
+		}
+		var updated []byte
+		if command == "enable" {
+			updated = append(bytes.Clone(contents), block...)
+		} else {
+			updated = bytes.Replace(contents, block, nil, 1)
+		}
+		files[i].info = info
+		files[i].before = contents
+		files[i].after = updated
+		result.Changed = true
+		if i == 0 {
+			result.Installed = command == "enable"
+		}
+	}
+	for _, file := range files {
+		if file.after == nil {
+			continue
+		}
+		if err := writeShellFile(ctx, file.path, file.info, file.before, file.after); err != nil {
+			return agyShellStatus{}, err
+		}
+	}
+	return result, nil
+}
