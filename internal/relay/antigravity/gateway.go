@@ -3,6 +3,7 @@ package antigravity
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -164,11 +165,12 @@ func ServeGeminiGateway(ctx context.Context, listener net.Listener, backend Gemi
 }
 
 type gatewayDecision struct {
-	answer   chan string
-	cancel   chan struct{}
-	callID   string
-	once     sync.Once
-	answered atomic.Bool
+	answer    chan string
+	cancel    chan struct{}
+	callID    string
+	signature string
+	once      sync.Once
+	answered  atomic.Bool
 }
 
 const gatewayDecisionTimeout = 10 * time.Minute
@@ -297,6 +299,8 @@ func (g *GeminiGateway) run(session *gatewaySession, request GeminiRequest) {
 			}
 			decision := &gatewayDecision{answer: make(chan string, 1), cancel: make(chan struct{})}
 			decision.callID = uuid.NewString()
+			callUUID, _ := uuid.Parse(decision.callID)
+			decision.signature = base64.StdEncoding.EncodeToString(callUUID[:])
 			event.ToolCallID = decision.callID
 			session.mu.Lock()
 			if session.pending != nil {
@@ -399,6 +403,14 @@ func (g *GeminiGateway) answer(w http.ResponseWriter, r *http.Request, request G
 	}
 	if request.AnswerID != "" && request.AnswerID != decision.callID {
 		http.Error(w, "AGY decision belongs to another request", http.StatusConflict)
+		return
+	}
+	if request.AnswerSignature != "" && request.AnswerSignature != decision.signature {
+		http.Error(w, "AGY decision signature does not match", http.StatusConflict)
+		return
+	}
+	if request.AnswerID == "" && request.AnswerSignature == "" {
+		http.Error(w, "AGY decision callback is missing correlation metadata", http.StatusConflict)
 		return
 	}
 	if session.ctx.Err() != nil || !decision.answered.CompareAndSwap(false, true) {

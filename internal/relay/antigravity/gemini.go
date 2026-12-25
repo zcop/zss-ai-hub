@@ -30,12 +30,13 @@ var geminiModelPath = regexp.MustCompile(`^/v1beta/models/([A-Za-z0-9][A-Za-z0-9
 // GeminiRequest is the small, provider-neutral view needed to admit one AGY
 // turn. History, tool schemas, and system instructions remain in Raw.
 type GeminiRequest struct {
-	Conversation string
-	Model        string
-	Prompt       string
-	Answer       string
-	AnswerID     string
-	Raw          map[string]any
+	Conversation    string
+	Model           string
+	Prompt          string
+	Answer          string
+	AnswerID        string
+	AnswerSignature string
+	Raw             map[string]any
 }
 
 // ParseGeminiRequest validates the endpoint and extracts exactly one current
@@ -61,11 +62,18 @@ func ParseGeminiRequest(path string, body []byte) (GeminiRequest, error) {
 	if !ok || len(contents) == 0 {
 		return GeminiRequest{}, errors.New("AGY request has no conversation contents")
 	}
-	last, ok := contents[len(contents)-1].(map[string]any)
+	end := len(contents)
+	for end > 0 && geminiSystemNotice(contents[end-1]) {
+		end--
+	}
+	if end == 0 {
+		return GeminiRequest{}, errors.New("AGY request has no current user turn")
+	}
+	last, ok := contents[end-1].(map[string]any)
 	if !ok || last["role"] != "user" {
 		return GeminiRequest{}, errors.New("AGY request has no current user turn")
 	}
-	for i := len(contents) - 1; i >= 0; i-- {
+	for i := end - 1; i >= 0; i-- {
 		item, ok := contents[i].(map[string]any)
 		if !ok {
 			return GeminiRequest{}, errors.New("invalid AGY conversation content")
@@ -79,7 +87,8 @@ func ParseGeminiRequest(path string, body []byte) (GeminiRequest, error) {
 			return GeminiRequest{}, errors.New("invalid AGY user content")
 		}
 		if answer, answerID, found := functionAnswer(parts); found {
-			return GeminiRequest{Conversation: conversation, Model: modelMatch[1], Answer: answer, AnswerID: answerID, Raw: raw}, nil
+			return GeminiRequest{Conversation: conversation, Model: modelMatch[1], Answer: answer, AnswerID: answerID,
+				AnswerSignature: geminiFunctionSignature(contents, i, answerID), Raw: raw}, nil
 		}
 		if len(parts) != 1 {
 			return GeminiRequest{}, errors.New("AGY multipart content is not supported by the local relay")
@@ -170,9 +179,60 @@ func functionAnswer(parts []any) (string, string, bool) {
 	return answer, answerID, true
 }
 
+func geminiFunctionSignature(contents []any, answerIndex int, answerID string) string {
+	if answerIndex <= 0 {
+		return ""
+	}
+	item, ok := contents[answerIndex-1].(map[string]any)
+	if !ok || item["role"] != "model" {
+		return ""
+	}
+	parts, ok := item["parts"].([]any)
+	if !ok || len(parts) == 0 {
+		return ""
+	}
+	var fallback string
+	for _, raw := range parts {
+		part, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		signature, _ := part["thoughtSignature"].(string)
+		if signature == "" {
+			continue
+		}
+		if fallback == "" {
+			fallback = signature
+		}
+		call, _ := part["functionCall"].(map[string]any)
+		callID, _ := call["id"].(string)
+		if answerID != "" && callID == answerID {
+			return signature
+		}
+	}
+	return fallback
+}
+
+func geminiSystemNotice(value any) bool {
+	item, ok := value.(map[string]any)
+	if !ok || item["role"] != "user" {
+		return false
+	}
+	parts, ok := item["parts"].([]any)
+	if !ok || len(parts) != 1 {
+		return false
+	}
+	part, ok := parts[0].(map[string]any)
+	if !ok || len(part) != 1 {
+		return false
+	}
+	text, ok := part["text"].(string)
+	return ok && strings.HasPrefix(text, "The following is a <SYSTEM_MESSAGE>") && strings.HasSuffix(text, "</SYSTEM_MESSAGE>") && !strings.Contains(text, "<USER_REQUEST>")
+}
+
 func unwrapUserRequest(text string) (string, bool) {
 	if !strings.HasPrefix(text, geminiUserStart) {
-		return text, true
+		return "", false
 	}
 	rest := strings.TrimPrefix(text, geminiUserStart)
 	if strings.Count(rest, geminiUserEnd) != 1 {
