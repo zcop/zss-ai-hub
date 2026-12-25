@@ -10,9 +10,14 @@ import (
 	"github.com/google/uuid"
 
 	"zss.local/zai/internal/manager/provider"
+	"zss.local/zai/internal/proxy"
 )
 
-var creditIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$`)
+var (
+	creditIDPattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$`)
+	ErrRefillRoute       = errors.New("could not use the assigned proxy for reset credits, check the proxy and try again")
+	ErrRefillUnsupported = errors.New("usage reset credits are unsupported on this route for this provider or platform")
+)
 
 type refillProfile struct {
 	name, id  string
@@ -50,7 +55,7 @@ func (m *Manager) RefillByID(ctx context.Context, id, creditID string, confirm b
 		return RefillResult{}, ErrProfileUnavailable
 	}
 	if _, ok := m.provider.(provider.RefillEligibility); !ok {
-		return RefillResult{}, errors.New("refill selection is unsupported for this provider or platform")
+		return RefillResult{}, ErrRefillUnsupported
 	}
 	result, err := m.refillTarget(ctx, refillProfile{id: id}, creditID, confirm)
 	if err != nil || confirm {
@@ -90,16 +95,22 @@ func (m *Manager) refillTarget(ctx context.Context, target refillProfile, credit
 	if confirm != (creditID != "") || confirm && !creditIDPattern.MatchString(creditID) {
 		return RefillResult{}, errors.New("spending a refill requires the exact credit ID and confirmation")
 	}
-	adapter, ok := m.provider.(provider.Refill)
+	adapter, ok := m.provider.(provider.RefillAuth)
 	if !ok {
-		return RefillResult{}, errors.New("usage reset credits are unsupported for this provider or platform")
+		return RefillResult{}, ErrRefillUnsupported
 	}
 	started := time.Now().UTC()
-	result, err := m.refill(ctx, adapter, target, creditID)
+	refillCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	job, err := m.claimRefill(refillCtx, target)
+	if err != nil {
+		return RefillResult{}, err
+	}
+	result, err := m.refill(refillCtx, adapter, job, target, creditID)
 	if err == nil && (result.Outcome == "reset" || result.Outcome == "alreadyRedeemed") {
 		// Release the lease before the separate, non-switching check. Failure
 		// to refresh cannot change the outcome of the completed redemption.
-		options := usageOptions{refill: true}
+		options := usageOptions{refillRoute: &job.egress}
 		if confirm && result.Outcome == "reset" {
 			options.resetStarted = started
 		}
@@ -130,15 +141,27 @@ func (job *usageJob) refillClearsLimit(adapter provider.QuotaSelector, result Us
 	return result.Allowed != nil && *result.Allowed || quota.Remaining != nil && *quota.Remaining > 0
 }
 
-func (m *Manager) refill(ctx context.Context, adapter provider.Refill, target refillProfile, creditID string) (RefillResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+// Bind the route in the transaction that reserves the profile. Even if
+// normal traffic permits direct fallback, a refill must use its assigned
+// proxy or stop before requesting credits.
+func (m *Manager) claimRefill(ctx context.Context, target refillProfile) (*usageJob, error) {
+	var route proxy.Route
 	job, err := m.claimUsageForProfile(ctx, target.name, target.id, target.active, func(tx *sql.Tx, r record) error {
-		return m.allowNativeNetwork(ctx, tx, r.ID)
+		var err error
+		route, err = m.proxyRoute(ctx, tx, r.ID)
+		if route.DirectFallback || proxyRequestFailed(err) {
+			return ErrRefillRoute
+		}
+		return err
 	})
 	if err != nil {
-		return RefillResult{}, err
+		return nil, err
 	}
+	job.egress = route
+	return job, nil
+}
+
+func (m *Manager) refill(ctx context.Context, adapter provider.RefillAuth, job *usageJob, target refillProfile, creditID string) (RefillResult, error) {
 	defer m.db.Exec("DELETE FROM usage_jobs WHERE profile_id=? AND job_id=?", job.record.ID, job.token)
 	if target.relayOnly && (!job.record.Active || !m.relayActive()) {
 		return RefillResult{}, ErrProfileUnavailable
@@ -157,6 +180,9 @@ func (m *Manager) refill(ctx context.Context, adapter provider.Refill, target re
 		defer tx.Rollback()
 		if !jobActive(ctx, tx, job) || m.unchanged(job.record, job.raw) != nil {
 			return ErrUsageDiscarded
+		}
+		if current, err := m.proxyRouteCurrent(ctx, tx, job.egress); err != nil || !current {
+			return ErrRefillRoute
 		}
 		if target.relayOnly {
 			active, err := m.active(tx)
@@ -178,7 +204,24 @@ func (m *Manager) refill(ctx context.Context, adapter provider.Refill, target re
 		key = uuid.NewSHA1(uuid.NameSpaceURL, []byte("zss-ai-hub/usage-reset/"+job.record.ID+"/"+creditID)).String()
 		authorize = func() error { return cache(nil) }
 	}
-	result, err := adapter.UsageResetCredits(ctx, job.raw, creditID, key, authorize)
+	var result RefillResult
+	var err error
+	if job.egress.Proxy != nil {
+		routed, ok := adapter.(provider.RoutedRefill)
+		if !ok {
+			return RefillResult{}, ErrRefillUnsupported
+		}
+		result, err = routed.UsageResetCreditsRouted(ctx, job.raw, creditID, key, authorize, profileTransport{m, job.egress})
+		if proxyRequestFailed(err) && !errors.Is(err, ErrRefillUnknown) {
+			return RefillResult{}, ErrRefillRoute
+		}
+	} else {
+		native, ok := adapter.(provider.Refill)
+		if !ok {
+			return RefillResult{}, ErrRefillUnsupported
+		}
+		result, err = native.UsageResetCredits(ctx, job.raw, creditID, key, authorize)
+	}
 	if err != nil {
 		return RefillResult{}, err
 	}

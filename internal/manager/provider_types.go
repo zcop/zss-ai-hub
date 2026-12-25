@@ -42,6 +42,7 @@ var (
 	ErrInvalidCredentials = provider.ErrInvalidCredentials
 	ErrDaemonBusy         = provider.ErrDaemonBusy
 	ErrUsageDiscarded     = provider.ErrUsageDiscarded
+	ErrRefillRead         = provider.ErrRefillRead
 	ErrRefillUnavailable  = provider.ErrRefillUnavailable
 	ErrRefillUnknown      = provider.ErrRefillUnknown
 )

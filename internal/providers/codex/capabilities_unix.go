@@ -17,7 +17,6 @@ var (
 	_ provider.Models                 = Adapter{}
 	_ provider.ModelCache             = Adapter{}
 	_ provider.Refill                 = Adapter{}
-	_ provider.RefillEligibility      = Adapter{}
 	_ provider.Relay                  = Adapter{}
 	_ provider.RoutedRelay            = Adapter{}
 )

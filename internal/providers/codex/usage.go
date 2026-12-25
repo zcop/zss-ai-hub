@@ -101,15 +101,7 @@ func (a Adapter) checkUsageAt(ctx context.Context, raw []byte, transport http.Ro
 	if err != nil {
 		return provider.UsageResult{}, err
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+access)
-	req.Header.Set("User-Agent", "zai")
-	if workspace != "" {
-		req.Header.Set("ChatGPT-Account-Id", workspace)
-	}
-	if req.URL.Hostname() == "gov.chatgpt.com" {
-		req.Header.Set("X-OpenAI-Fedramp", "true")
-	}
+	setWHAMHeaders(req, access, workspace)
 	resp, err := transport.RoundTrip(req)
 	if err != nil {
 		if errors.Is(err, proxy.ErrProxyUnavailable) || errors.Is(err, proxy.ErrUpstreamUnavailable) ||
@@ -175,4 +167,16 @@ func usageRetryAt(header string, now time.Time) *time.Time {
 		return utcTime(retry)
 	}
 	return nil
+}
+
+func setWHAMHeaders(req *http.Request, access, workspace string) {
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+access)
+	req.Header.Set("User-Agent", "zai")
+	if workspace != "" {
+		req.Header.Set("ChatGPT-Account-Id", workspace)
+	}
+	if req.URL.Hostname() == "gov.chatgpt.com" {
+		req.Header.Set("X-OpenAI-Fedramp", "true")
+	}
 }

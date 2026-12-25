@@ -37,6 +37,14 @@ func (d *dashboard) startRefill(p manager.Profile, creditID string) operation {
 	return func(ctx context.Context, m *manager.Manager) string {
 		result, err := m.RefillByID(ctx, p.ID, creditID, request.spending)
 		switch {
+		case errors.Is(err, manager.ErrRefillUnknown):
+			return unknownRefill
+		case errors.Is(err, manager.ErrRefillRoute):
+			return "Could not use the assigned proxy. Check Proxy Manager (P)."
+		case errors.Is(err, manager.ErrRefillRead):
+			return "Could not read reset credits. Check the login and connection."
+		case errors.Is(err, manager.ErrRefillUnsupported):
+			return "Reset credits are unavailable for this route on this platform."
 		case errors.Is(err, manager.ErrProfileBusy):
 			return "Another check is running. Try again shortly."
 		case errors.Is(err, manager.ErrRefillUnavailable):
@@ -49,7 +57,7 @@ func (d *dashboard) startRefill(p manager.Profile, creditID string) operation {
 			}
 			return refillOutcome(result)
 		case err != nil:
-			return "Could not check credits. Check the login and Codex version."
+			return "Could not check credits. Use Shift+K to check profile health."
 		case result.ProfileID != p.ID || result.Name != p.Name:
 			return "Profile changed. Check reset credits again."
 		case result.AvailableCount == nil:

@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -10,7 +11,10 @@ import (
 	"zss.local/zai/internal/manager"
 )
 
-const refillHint = "Send `//zai refill` in this window first. Use the exact confirmation shown for the credit you want to spend."
+const (
+	refillHint      = "Send `//zai refill` in this window first. Use the exact confirmation shown for the credit you want to spend."
+	refillUncertain = "The reset outcome is uncertain. Check `//zai refill` before trying again."
+)
 
 // A preview lives only on this attachment. Consume it before a confirmed
 // attempt so a repeated turn or a lost reply cannot trigger another attempt.
@@ -42,8 +46,23 @@ func (c *commandSession) refill(ctx context.Context, backend Backend, active man
 	c.credits = nil
 	result, err := backend.RelayRefill(ctx, active.ID, credit, confirm)
 	if err != nil || result.ProfileID != active.ID {
-		if confirm {
-			return "The reset outcome is uncertain. Check `//zai refill` before trying again."
+		switch {
+		case errors.Is(err, manager.ErrRefillUnknown):
+			return refillUncertain
+		case errors.Is(err, manager.ErrRefillRoute):
+			return "Could not use the assigned proxy. Check Proxy Manager, then run `//zai refill`."
+		case errors.Is(err, manager.ErrRefillRead):
+			return "Could not read reset credits. Check the login and connection."
+		case errors.Is(err, manager.ErrRefillUnsupported):
+			return "Reset credits are unavailable for this route on this platform."
+		case errors.Is(err, manager.ErrRefillUnavailable):
+			return "Credit expired or unavailable. Run `//zai refill` to check again."
+		case errors.Is(err, manager.ErrProfileBusy):
+			return "Another check is running. Try `//zai refill` again shortly."
+		case errors.Is(err, manager.ErrProfileUnavailable), errors.Is(err, manager.ErrUsageDiscarded):
+			return "Profile changed. Run `//zai refill` to check again."
+		case confirm:
+			return refillUncertain
 		}
 		return "Could not check reset credits. Review the profile in the manager dashboard."
 	}
@@ -58,7 +77,7 @@ func (c *commandSession) refill(ctx context.Context, backend Backend, active man
 		case "noCredit":
 			return "No reset credits are available."
 		default:
-			return "Unknown reset outcome. Check `//zai refill` before trying again."
+			return refillUncertain
 		}
 	}
 	if result.AvailableCount == nil {

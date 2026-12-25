@@ -1,6 +1,10 @@
 package tui
 
-import "fmt"
+import (
+	"fmt"
+
+	"zss.local/zai/internal/manager"
+)
 
 func (d *dashboard) proxyProfilesView(span int) string {
 	v := d.panel.proxies
@@ -157,7 +161,7 @@ func (d *dashboard) proxyRouteReview() string {
 		e := choice.endpoint
 		lines = append(lines, e.URL, "Pinned IP  "+e.IP)
 		if !e.Available {
-			lines = append(lines, "This proxy is unavailable. Requests will be blocked.")
+			lines = append(lines, "This proxy is unavailable.")
 		} else {
 			lines = append(lines, "Reserves one fixed seat on this proxy.")
 		}
@@ -167,8 +171,13 @@ func (d *dashboard) proxyRouteReview() string {
 		lines = append(lines, "Choose an available proxy for each operation.")
 	}
 	if choice.mode != "direct" {
-		lines = append(lines, "If no proxy is available, requests will be blocked.",
-			"Chat requires the relay. ZAI cannot re-login, renew tokens or refill on this route.")
+		if d.policy != nil && d.policy.ProxyFallback == manager.ProxyFallbackDirect {
+			lines = append(lines, "Chat and usage checks may connect directly if the proxy is unavailable.")
+		} else {
+			lines = append(lines, "If no proxy is available, requests will be blocked.")
+		}
+		lines = append(lines, "Re-login and reset credits require the assigned proxy.",
+			"Chat requires the relay. Use Re-login when the token expires.")
 	}
 	if r.releasesSeat(choice, v) {
 		lines = append(lines, "The previous seat will be released.")

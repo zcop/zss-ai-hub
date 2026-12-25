@@ -14,7 +14,7 @@ import (
 type usageOptions struct {
 	admit        func(*sql.Tx, record) error
 	evaluate     bool
-	refill       bool
+	refillRoute  *proxy.Route
 	resetStarted time.Time
 	watch        WatchTarget
 	active       bool
@@ -130,7 +130,16 @@ func (m *Manager) refresh(ctx context.Context, name, id string, options usageOpt
 				return err
 			}
 		}
-		route, routeErr = m.proxyRoute(ctx, tx, r.ID)
+		if options.refillRoute != nil {
+			// A fresh lease must not move the verification to a different
+			// proxy or permit a direct fallback after a routed redemption.
+			route = *options.refillRoute
+			if current, err := m.proxyRouteCurrent(ctx, tx, route); err != nil || !current || route.ProfileID != r.ID {
+				return ErrRefillRoute
+			}
+		} else {
+			route, routeErr = m.proxyRoute(ctx, tx, r.ID)
+		}
 		if (homeBased || options.appServer) && (route.Proxy != nil || errors.Is(routeErr, proxy.ErrProxyUnavailable)) {
 			return errProxyNativeOperation
 		}
@@ -274,7 +283,7 @@ func (m *Manager) finishUsage(ctx context.Context, adapter provider.QuotaSelecto
 	if err != nil {
 		return false, err
 	}
-	if result.Health == "ready" && !job.refill {
+	if result.Health == "ready" && job.refillRoute == nil {
 		if err := job.record.observeWeeklyReset(tx, job.previousQuota, now); err != nil {
 			return false, err
 		}
