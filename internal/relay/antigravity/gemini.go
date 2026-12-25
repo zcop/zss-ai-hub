@@ -88,7 +88,10 @@ func ParseGeminiRequest(path string, body []byte) (GeminiRequest, error) {
 		if !found {
 			continue
 		}
-		prompt := unwrapUserRequest(text)
+		prompt, valid := unwrapUserRequest(text)
+		if !valid {
+			return GeminiRequest{}, errors.New("AGY request has an invalid user envelope")
+		}
 		if strings.TrimSpace(prompt) == "" {
 			return GeminiRequest{}, errors.New("AGY request has an empty user prompt")
 		}
@@ -167,13 +170,23 @@ func functionAnswer(parts []any) (string, string, bool) {
 	return answer, answerID, true
 }
 
-func unwrapUserRequest(text string) string {
-	if strings.HasPrefix(text, geminiUserStart) {
-		if body, ok := strings.CutSuffix(strings.TrimPrefix(text, geminiUserStart), geminiUserEnd); ok {
-			return body
-		}
+func unwrapUserRequest(text string) (string, bool) {
+	if !strings.HasPrefix(text, geminiUserStart) {
+		return text, true
 	}
-	return text
+	rest := strings.TrimPrefix(text, geminiUserStart)
+	if strings.Count(rest, geminiUserEnd) != 1 {
+		return "", false
+	}
+	end := strings.Index(rest, geminiUserEnd)
+	if end < 0 {
+		return "", false
+	}
+	suffix := rest[end+len(geminiUserEnd):]
+	if strings.Contains(suffix, "<USER_REQUEST>") {
+		return "", false
+	}
+	return rest[:end], true
 }
 
 // GeminiStream starts an SSE response and returns a writer for normalized
