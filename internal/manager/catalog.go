@@ -53,7 +53,7 @@ var migrations = []string{`
 	CREATE TABLE directory_migrations (
 		provider TEXT PRIMARY KEY NOT NULL
 	);
-`, schemaV2, `ALTER TABLE profiles ADD COLUMN cooldown_until TIMESTAMP;`, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14}
+`, schemaV2, `ALTER TABLE profiles ADD COLUMN cooldown_until TIMESTAMP;`, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15}
 
 func openCatalog(root string) (*sql.DB, error) {
 	path := filepath.Join(root, "catalog.sqlite3")

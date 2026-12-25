@@ -28,6 +28,7 @@ type Handler struct {
 	Switch                    func(context.Context, string) (manager.Profile, error)
 	Clients                   func() int
 	Refill                    func(context.Context, manager.Profile, []string) string
+	Acknowledge               func(context.Context) string
 }
 
 func (h Handler) help() string {
@@ -37,6 +38,9 @@ func (h Handler) help() string {
 		"- `//zai usage` shows saved balances. Add `refresh` to check without switching.\n"
 	if h.Refill != nil {
 		help += "- `//zai refill` checks available reset credits. Spending requires a separate confirmation.\n"
+	}
+	if h.Acknowledge != nil {
+		help += "- `//zai acknowledge` confirms that you reviewed an uncertain worker turn before retrying.\n"
 	}
 	return help + "- `//zai switch NAME` selects a ready profile for every attached window of this provider. Choose only profiles trusted with the conversation."
 }
@@ -55,6 +59,15 @@ func (h Handler) Run(ctx context.Context, line string) string {
 	args := strings.Fields(line)[1:]
 	if len(args) == 0 || len(args) == 1 && args[0] == "help" {
 		return h.help()
+	}
+	if args[0] == "acknowledge" {
+		if len(args) != 1 {
+			return "Use `//zai acknowledge` after reviewing an uncertain turn."
+		}
+		if h.Acknowledge == nil {
+			return "Turn acknowledgement is unavailable for this relay."
+		}
+		return h.Acknowledge(ctx)
 	}
 	switch args[0] {
 	case "status", "current", "list":

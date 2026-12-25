@@ -29,7 +29,7 @@ func (c agyCommands) run(ctx context.Context, command string, args []string, t m
 	if handled, err := quota.handle(ctx, command, args, t.Out, asJSON); handled {
 		return err
 	}
-	var name, model, id string
+	var name, model, id, session string
 	var noBrowser bool
 	if len(args) > 0 {
 		name = args[0]
@@ -96,6 +96,8 @@ func (c agyCommands) run(ctx context.Context, command string, args []string, t m
 			switch {
 			case args[i] == "--conversation" && id == "" && worker.ValidID(v):
 				id = v
+			case args[i] == "--session" && session == "" && worker.ValidID(v):
+				session = v
 			case args[i] == "--model" && model == "" && v != "" && !strings.HasPrefix(v, "-"):
 				model = v
 			default:
@@ -147,7 +149,7 @@ func (c agyCommands) run(ctx context.Context, command string, args []string, t m
 		if err != nil {
 			return err
 		}
-		return agyrelay.Serve(ctx, m, dir, model, id, t.In, t.Out)
+		return agyrelay.ServeSession(ctx, m, dir, model, id, session, t.In, t.Out)
 	case "switch":
 		p, err = m.SwitchProfile(ctx, name, manager.SwitchOptions{})
 	case "import":

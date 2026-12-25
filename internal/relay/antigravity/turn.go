@@ -15,6 +15,7 @@ import (
 var (
 	errResumeUnavailable = errors.New("original Antigravity conversation unavailable")
 	errModelRequired     = errors.New("model family required while a family is on hold")
+	errTurnUncertain     = errors.New("Antigravity turn outcome is uncertain")
 )
 
 // Each stream owns a single session. Local commands may switch accounts
@@ -23,13 +24,25 @@ type workerTurns struct {
 	catalog                  Selector
 	session                  worker.Session
 	workspace, model, family string
+	frontendSession, request string
+	journal                  workerTurnJournal
+	journalStarted           bool
 	bindErr                  error
 	expectedID               string
 	target                   manager.WorkerTarget
 }
 
-func newWorkerTurns(ctx context.Context, m Selector, workspace, model, conversation string) *workerTurns {
-	t := &workerTurns{catalog: m, workspace: workspace, model: model, family: antigravity.ModelFamily(model)}
+type workerTurnJournal interface {
+	BeginWorkerTurn(context.Context, string, string, manager.WorkerTarget) error
+	CompleteWorkerTurn(context.Context, string, string, string) error
+	AcknowledgeWorkerTurn(context.Context, string) error
+}
+
+func newWorkerTurns(ctx context.Context, m Selector, workspace, model, conversation, frontendSession string) *workerTurns {
+	t := &workerTurns{catalog: m, workspace: workspace, model: model, family: antigravity.ModelFamily(model), frontendSession: frontendSession}
+	if journal, ok := m.(workerTurnJournal); ok && frontendSession != "" {
+		t.journal = journal
+	}
 	t.session.Root, t.session.Select = m.Root(), t.selectWorker
 	if conversation != "" {
 		// An unavailable original must never be rebound to another profile.
@@ -41,10 +54,11 @@ func newWorkerTurns(ctx context.Context, m Selector, workspace, model, conversat
 	return t
 }
 
-func (t *workerTurns) run(ctx context.Context, prompt string) (worker.Result, error) {
+func (t *workerTurns) run(ctx context.Context, prompt, request string) (worker.Result, error) {
 	if t.bindErr != nil {
 		return worker.Result{}, t.bindErr
 	}
+	t.request, t.journalStarted = request, false
 	// Changing the selection requires the exclusive switch lock. Do it
 	// before Session.Turn takes its shared lock and verifies the target.
 	id, err := waitForProfile(ctx, func(ctx context.Context) (string, error) {
@@ -61,7 +75,39 @@ func (t *workerTurns) run(ctx context.Context, prompt string) (worker.Result, er
 		// never hide the original failure or cause a prompt replay.
 		t.report(ctx, err)
 	}
+	if t.journalStarted {
+		if err != nil {
+			return worker.Result{}, errors.Join(err, errTurnUncertain)
+		}
+		if err := t.journal.CompleteWorkerTurn(ctx, t.frontendSession, t.request, result.Conversation); err != nil {
+			return worker.Result{}, err
+		}
+	}
 	return result, err
+}
+
+func (t *workerTurns) acknowledge(ctx context.Context) string {
+	if t.journal == nil {
+		return "Turn acknowledgement is unavailable for this relay session."
+	}
+	if err := t.journal.AcknowledgeWorkerTurn(ctx, t.frontendSession); err != nil {
+		if errors.Is(err, manager.ErrWorkerTurnMissing) {
+			return "There is no unresolved Antigravity turn for this session."
+		}
+		return "Could not acknowledge the previous turn. Check the manager dashboard."
+	}
+	return "The previous uncertain turn was acknowledged. Send a new request when ready."
+}
+
+func (t *workerTurns) acknowledgeTurn(ctx context.Context) error {
+	if t.journal == nil || !t.journalStarted {
+		return nil
+	}
+	if err := t.journal.AcknowledgeWorkerTurn(ctx, t.frontendSession); err != nil {
+		return err
+	}
+	t.journalStarted = false
+	return nil
 }
 
 func (t *workerTurns) report(ctx context.Context, err error) {
@@ -110,6 +156,12 @@ func (t *workerTurns) selectWorker(ctx context.Context) (worker.Config, error) {
 	if err != nil {
 		return worker.Config{}, err
 	}
+	if t.journal != nil && t.request != "" && !t.journalStarted {
+		if err := t.journal.BeginWorkerTurn(ctx, t.frontendSession, t.request, target); err != nil {
+			return worker.Config{}, err
+		}
+		t.journalStarted = true
+	}
 	t.target = target
 	return worker.Config{
 		CredentialVersion: target.CredentialVersion, Profile: target.ID, Activation: target.Activation,
@@ -151,6 +203,12 @@ func blockedTurn(err error) string {
 		return "Re-login required. Sign in again in ZAI or use //zai switch NAME. No prompt was sent."
 	case errors.Is(err, manager.ErrWorkerVerificationRequired):
 		return "Google verification required. Verify the account and refresh it in ZAI or use //zai switch NAME. No prompt was sent."
+	case errors.Is(err, manager.ErrWorkerTurnPending):
+		return "A previous Antigravity turn may have executed tools but its result was not confirmed. Use `//zai acknowledge` after reviewing the conversation, then retry with a new request."
+	case errors.Is(err, manager.ErrWorkerTurnDuplicate):
+		return "This request ID was already processed. Send the prompt again with a new request_id only after checking the conversation."
+	case errors.Is(err, errTurnUncertain):
+		return "The Antigravity worker stopped after the prompt was sent. Its outcome is uncertain. Use `//zai acknowledge` after reviewing the conversation before retrying."
 	case errors.Is(err, worker.ErrSwitchBusy), errors.Is(err, worker.ErrConversationBusy):
 		return "Another worker is busy. Wait for it to finish and try again. No prompt was sent."
 	case errors.Is(err, manager.ErrCandidateChanged):

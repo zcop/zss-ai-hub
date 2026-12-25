@@ -31,11 +31,22 @@ type Selector interface {
 }
 
 func Serve(ctx context.Context, m Selector, workspace, model, conversation string, in io.Reader, out io.Writer) error {
-	turns := newWorkerTurns(ctx, m, workspace, model, conversation)
+	return ServeSession(ctx, m, workspace, model, conversation, "", in, out)
+}
+
+// ServeSession is the crash-safe stream entry point. A frontend that supplies
+// a stable session ID and request IDs gets durable duplicate-turn protection.
+// The legacy Serve wrapper remains best-effort for older frontends.
+func ServeSession(ctx context.Context, m Selector, workspace, model, conversation, frontendSession string, in io.Reader, out io.Writer) error {
+	if frontendSession != "" && !worker.ValidID(frontendSession) {
+		return errors.New("session must be a UUID")
+	}
+	turns := newWorkerTurns(ctx, m, workspace, model, conversation, frontendSession)
 	defer turns.session.Close()
 	local := commands.Handler{
 		Catalog: m, Provider: "antigravity", AuthMode: "google_oauth", Label: "Antigravity",
-		Switch: m.SwitchReady,
+		Switch:      m.SwitchReady,
+		Acknowledge: turns.acknowledge,
 	}
 	currentID := conversation
 	// Unblock a frontend waiting for its next line on interrupt.
@@ -48,8 +59,9 @@ func Serve(ctx context.Context, m Selector, workspace, model, conversation strin
 	enc := json.NewEncoder(out)
 	for scanner.Scan() {
 		var input struct {
-			Event   string `json:"event"`
-			Message struct {
+			Event     string `json:"event"`
+			RequestID string `json:"request_id"`
+			Message   struct {
 				Role    string `json:"role"`
 				Content string `json:"content"`
 			} `json:"message"`
@@ -70,7 +82,10 @@ func Serve(ctx context.Context, m Selector, workspace, model, conversation strin
 			r = worker.Result{Conversation: currentID, Response: syntax.ReplyMarker + " " + local.Run(ctx, line)}
 		} else {
 			var err error
-			r, err = turns.run(ctx, input.Message.Content)
+			if turns.journal != nil && !worker.ValidID(input.RequestID) {
+				return errors.New("a stable request_id is required for a session-backed Antigravity turn")
+			}
+			r, err = turns.run(ctx, input.Message.Content, input.RequestID)
 			if err != nil {
 				message := blockedTurn(err)
 				if message == "" {
@@ -79,10 +94,17 @@ func Serve(ctx context.Context, m Selector, workspace, model, conversation strin
 				status = "ERROR"
 				r = worker.Result{Conversation: currentID, Response: syntax.ReplyMarker + " " + message}
 			}
-			currentID = r.Conversation
+			if r.Conversation != "" {
+				currentID = r.Conversation
+			}
 		}
 		if err := enc.Encode(map[string]any{"event": "result", "result": map[string]string{"status": status, "conversation_id": r.Conversation, "response": r.Response}}); err != nil {
 			return err
+		}
+		if status == "SUCCESS" && turns.journalStarted {
+			if err := turns.acknowledgeTurn(ctx); err != nil {
+				return err
+			}
 		}
 	}
 	if ctx.Err() != nil {
