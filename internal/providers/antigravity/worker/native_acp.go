@@ -191,10 +191,7 @@ func (p *acpProcess) prompt(ctx context.Context, promptText string, sink EventSi
 	}
 	var answer string
 	var responseText strings.Builder
-	var questionID string
-	var pendingQuestion *Event
-	expectedCompletion := p.pendingQuestionID
-	completedQuestion := expectedCompletion == ""
+	question := acpQuestion{answered: p.pendingQuestionID}
 	p.pendingQuestionID = ""
 	for {
 		line, err := p.readLine(ctx)
@@ -239,52 +236,17 @@ func (p *acpProcess) prompt(ctx context.Context, promptText string, sink EventSi
 			if err != nil {
 				return Result{}, "", err
 			}
+			ev, err = question.update(ev)
+			if err != nil {
+				return Result{}, "", err
+			}
 			if ev.Kind == "" {
 				continue
 			}
-			if ev.Kind == "question" && ev.Status == "in_progress" && questionID == "" {
-				questionID = ev.ToolCallID
-				copy := ev
-				pendingQuestion = &copy
-				continue
-			}
-			if ev.Kind == "tool" && ev.Status == "pending" && questionID != "" && ev.ToolCallID == questionID {
-				ev.Kind = "question"
-				if pendingQuestion != nil {
-					ev.Questions = pendingQuestion.Questions
-					pendingQuestion.Status = "pending"
-				}
-			}
-			if ev.Kind == "tool" && ev.Status == "completed" && expectedCompletion != "" && ev.ToolCallID == expectedCompletion {
-				completedQuestion = true
-			}
-			if ev.Kind == "question" && ev.Status == "completed" && expectedCompletion != "" && ev.ToolCallID == expectedCompletion {
-				completedQuestion = true
-			}
-			if ev.Kind == "question" && ev.Status == "pending" {
-				if questionID == "" {
-					questionID = ev.ToolCallID
-					copy := ev
-					pendingQuestion = &copy
-				} else if pendingQuestion != nil {
-					pendingQuestion.Questions = ev.Questions
-					pendingQuestion.Status = "pending"
-				}
-				continue
-			}
-			if ev.Conversation == "" {
-				ev.Conversation = p.session
-			}
-			if ev.Kind == "thinking" {
-				ev.Text = ""
-			}
-			if ev.Kind == "question" {
-				continue
-			}
-			if ev.Kind == "text" && questionID == "" {
+			if ev.Kind == "text" {
 				responseText.WriteString(ev.Text)
 			}
-			if sink != nil && questionID == "" {
+			if sink != nil {
 				if _, err := sink(ctx, ev); err != nil {
 					return Result{}, "", err
 				}
@@ -309,21 +271,27 @@ func (p *acpProcess) prompt(ctx context.Context, promptText string, sink EventSi
 		if stop.StopReason != "end_turn" {
 			return Result{}, "", ErrWorkerFailed
 		}
-		if expectedCompletion != "" && !completedQuestion {
+		if question.answered != "" && !question.completed {
 			return Result{}, "", ErrWorkerProtocol
 		}
-		if pendingQuestion != nil {
+		if question.partialEcho() != "" {
+			// A truncated picker is provider protocol corruption. Do not leak
+			// half of the decision prompt as assistant text or make a choice
+			// that cannot be correlated with the native tool call.
+			return Result{}, "", ErrWorkerProtocol
+		}
+		if question.pending != nil {
 			if sink == nil {
 				return Result{}, "", ErrDecisionCancelled
 			}
-			answer, err = sink(ctx, *pendingQuestion)
+			answer, err = sink(ctx, *question.pending)
 			if err != nil || strings.TrimSpace(answer) == "" || len(answer) > acpMaxText || !utf8.ValidString(answer) {
 				if err != nil {
 					return Result{}, "", err
 				}
 				return Result{}, "", ErrDecisionCancelled
 			}
-			p.pendingQuestionID = questionID
+			p.pendingQuestionID = question.pending.ToolCallID
 		}
 		return Result{Conversation: p.session, Response: responseText.String()}, answer, nil
 	}

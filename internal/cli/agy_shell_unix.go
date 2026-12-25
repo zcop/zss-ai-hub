@@ -62,10 +62,17 @@ func agyShellCommand(ctx context.Context, command string, args []string, termina
 	return err
 }
 
-func agyShellBlock(_ string, launcher string) string {
-	block := "\n" + agyBegin + "\n" + `function agy {
+func agyShellBlock(kind string, launcher string) string {
+	// .profile may be sourced by a POSIX shell such as dash. Keep its
+	// function declaration POSIX-compatible, while retaining the existing
+	// Bash/Zsh form in interactive rc files.
+	function := "function agy {"
+	if kind == "login" {
+		function = "agy() {"
+	}
+	block := "\n" + agyBegin + "\n" + function + `
     case "${1-}" in
-        login|logout|models|usage|agent|agents|changelog|conversations|help|install|mcp|plugin|plugins|remote-control|server|update|mic-serve|--help|-h|--version)
+        login|logout|models|usage|agent|agents|agentview|acp|changelog|conversations|help|install|mcp|plugin|plugins|remote-control|server|update|mic-serve|--help|-h|--version)
             command agy "$@"
             ;;
         *)

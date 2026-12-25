@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"zss.local/zai/internal/manager/provider"
+	"zss.local/zai/internal/providers/antigravity/worker"
 )
 
 var ErrMissingCLI = errors.New("cannot find the Antigravity CLI")
@@ -18,8 +19,8 @@ var _ provider.SignIn = Adapter{}
 // the validated login files leave this disposable home. Browser callbacks,
 // authorization codes and provider output never enter dashboard state.
 func (a Adapter) Login(ctx context.Context, home string, noBrowser bool, t provider.Terminal) error {
-	binary, err := exec.LookPath("agy")
-	if err != nil || !filepath.IsAbs(binary) {
+	binary, err := worker.NativeExecutable()
+	if err != nil {
 		return ErrMissingCLI
 	}
 	if err = protectHome(home); err != nil {

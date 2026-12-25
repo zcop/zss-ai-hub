@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"zss.local/zai/internal/manager/provider"
+	"zss.local/zai/internal/providers/antigravity/worker"
 )
 
 var errDiscovery = errors.New("Antigravity discovery failed, check the native CLI and profile")
@@ -34,8 +35,8 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 // Do not inherit the working directory, gateway, API keys, keyring or
 // proxy settings. The CLI owns renewal within this profile's private home.
 func probeCommand(ctx context.Context, home string, expected []byte, args ...string) (*exec.Cmd, error) {
-	binary, err := exec.LookPath("agy")
-	if err != nil || !filepath.IsAbs(binary) {
+	binary, err := worker.NativeExecutable()
+	if err != nil {
 		return nil, ErrMissingCLI
 	}
 	if !safeDirectory(home, true) {
@@ -124,7 +125,7 @@ func (a Adapter) ListModels(ctx context.Context, home string, expected []byte) (
 	return models, nil
 }
 func (Adapter) ModelCacheKey(string) string {
-	path, err := exec.LookPath("agy")
+	path, err := worker.NativeExecutable()
 	if err != nil {
 		return ""
 	}

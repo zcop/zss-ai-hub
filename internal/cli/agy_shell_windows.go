@@ -247,7 +247,7 @@ func windowsAGYPowerShell(zai, real string) string {
 		"function agy {\n" +
 		"    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)\n" +
 		"    $first = if ($Arguments.Count -gt 0) { $Arguments[0] } else { '' }\n" +
-		"    if ($first -in @('login','logout','models','usage','agent','agents','changelog','conversations','help','install','mcp','plugin','plugins','remote-control','server','update','mic-serve','--help','-h','--version')) {\n" +
+		"    if ($first -in @('login','logout','models','usage','agent','agents','agentview','acp','changelog','conversations','help','install','mcp','plugin','plugins','remote-control','server','update','mic-serve','--help','-h','--version')) {\n" +
 		"        & $realAgyExecutable @Arguments\n" +
 		"    } else {\n" +
 		"        & $zaiAgyExecutable _agy @Arguments\n" +
@@ -269,6 +269,8 @@ func windowsAGYCmd() string {
 		"if /I \"%~1\"==\"usage\" goto native\r\n" +
 		"if /I \"%~1\"==\"agent\" goto native\r\n" +
 		"if /I \"%~1\"==\"agents\" goto native\r\n" +
+		"if /I \"%~1\"==\"agentview\" goto native\r\n" +
+		"if /I \"%~1\"==\"acp\" goto native\r\n" +
 		"if /I \"%~1\"==\"changelog\" goto native\r\n" +
 		"if /I \"%~1\"==\"conversations\" goto native\r\n" +
 		"if /I \"%~1\"==\"help\" goto native\r\n" +

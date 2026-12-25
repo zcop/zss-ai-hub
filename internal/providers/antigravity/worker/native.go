@@ -57,10 +57,13 @@ func startProcess(ctx context.Context, cfg Config, args []string) (*nativeProces
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if cfg.Binary == "" {
-		cfg.Binary = "agy"
+	var path string
+	var err error
+	if cfg.Binary == "" || cfg.Binary == "agy" {
+		path, err = NativeExecutable()
+	} else {
+		path, err = exec.LookPath(cfg.Binary)
 	}
-	path, err := exec.LookPath(cfg.Binary)
 	if err != nil || !filepath.IsAbs(path) {
 		return nil, fmt.Errorf("%w: Antigravity CLI is unavailable", ErrWorkerStart)
 	}
