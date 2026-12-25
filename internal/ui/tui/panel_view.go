@@ -33,6 +33,9 @@ func (d *dashboard) panelView(width int, now time.Time) string {
 	if v.kind == panelDetails {
 		title = pages[d.page]
 	}
+	if v.kind == panelPreview && p.Provider == agyID {
+		title += " / " + agyFamilyLabel(d.agyFamily())
+	}
 	if v.id != "" {
 		title += " / " + p.Name
 	}

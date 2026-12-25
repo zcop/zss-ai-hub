@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"zss.local/zai/internal/manager/provider"
+	"zss.local/zai/internal/providers/antigravity/failure"
 )
 
 var versionPattern = regexp.MustCompile(`\bv?([0-9]+\.[0-9]+\.[0-9]+)\b`)
@@ -22,7 +23,8 @@ func (a Adapter) CheckHomeUsage(ctx context.Context, home string, expected []byt
 	// resend a failed request using another protocol.
 	version, err := a.probe(ctx, home, expected, "--version")
 	if err != nil {
-		return provider.UsageResult{}, err
+		// The version check never contacts the account.
+		return provider.UsageResult{Health: "local_error"}, nil
 	}
 	match := versionPattern.FindSubmatch(version)
 	var major, minor, patch int
@@ -36,14 +38,31 @@ func (a Adapter) CheckHomeUsage(ctx context.Context, home string, expected []byt
 	if major == 0 || major == 1 && (minor < 5 || minor == 5 && patch < 22) {
 		args = []string{"-p", "/usage"}
 	}
-	raw, err := a.probe(ctx, home, expected, args...)
+	cmd, err := probeCommand(ctx, home, expected, args...)
 	if err != nil {
+		return provider.UsageResult{Health: "local_error"}, nil
+	}
+	var out boundedOutput
+	var diagnostics failure.Diagnostics
+	cmd.Stdout, cmd.Stderr = &out, &diagnostics
+	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			return provider.UsageResult{Health: "network_error"}, nil
+			return provider.UsageResult{Health: "timeout"}, nil
+		}
+		if out.overflow {
+			return provider.UsageResult{Health: "invalid_response"}, nil
+		}
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() <= 0 {
+			return provider.UsageResult{Health: "local_error"}, nil
+		}
+		// Only a failed usage command can supply rejection evidence.
+		// Never infer login state or an HTTP status from the exit code.
+		if info := diagnostics.Info(); info.Health != "" {
+			return provider.UsageResult{Health: info.Health, HTTPStatus: info.HTTPStatus}, nil
 		}
 		return provider.UsageResult{Health: "error"}, nil
 	}
-	return parseUsage(raw), nil
+	return parseUsage(out.buf.Bytes()), nil
 }
 
 type bucket struct {

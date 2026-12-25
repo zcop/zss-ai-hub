@@ -25,6 +25,10 @@ func (c agyCommands) openManager() (*manager.Manager, error) {
 func (c agyCommands) run(ctx context.Context, command string, args []string, t manager.Terminal) error {
 	unsupported := fmt.Errorf("unsupported Antigravity %s command or options, see zai --help", command)
 	args, asJSON := splitJSON(args)
+	quota := quotaCommands{c, c.adapter}
+	if handled, err := quota.handle(ctx, command, args, t.Out, asJSON); handled {
+		return err
+	}
 	var name, model, id string
 	var noBrowser bool
 	if len(args) > 0 {
@@ -48,10 +52,6 @@ func (c agyCommands) run(ctx context.Context, command string, args []string, t m
 		switch name {
 		case "--due", "--active":
 			if len(args) != 1 {
-				return unsupported
-			}
-		case "--cached":
-			if len(args) > 2 || len(args) == 2 && strings.HasPrefix(args[1], "-") {
 				return unsupported
 			}
 		default:
@@ -82,18 +82,8 @@ func (c agyCommands) run(ctx context.Context, command string, args []string, t m
 			return unsupported
 		}
 	case "switch":
-		switch name {
-		case "--policy":
-		case "--next":
-			return switchNextCommand(ctx, c, c.adapter.Families(), args[1:], t.Out, asJSON)
-		case "--preview", "--history":
-			if len(args) != 1 {
-				return unsupported
-			}
-		default:
-			if len(args) != 1 || strings.HasPrefix(name, "-") {
-				return unsupported
-			}
+		if len(args) != 1 || strings.HasPrefix(name, "-") {
+			return unsupported
 		}
 	case "enable", "disable", "rename", "remove", "restore":
 		return editProfile(ctx, c, command, args, t.Out, asJSON)
@@ -128,12 +118,6 @@ func (c agyCommands) run(ctx context.Context, command string, args []string, t m
 		return showIdentity(ctx, m, name, t.Out, asJSON)
 	case "usage":
 		switch name {
-		case "--cached":
-			target := ""
-			if len(args) == 2 {
-				target = args[1]
-			}
-			return printCachedUsage(ctx, m, target, t.Out, asJSON)
 		case "--due":
 			return printDue(ctx, m, t.Out, asJSON)
 		case "--active":
@@ -165,25 +149,7 @@ func (c agyCommands) run(ctx context.Context, command string, args []string, t m
 		}
 		return agyrelay.Serve(ctx, m, dir, model, id, t.In, t.Out)
 	case "switch":
-		if name == "--history" {
-			return switchHistory(ctx, m, t.Out, asJSON)
-		}
-		switch name {
-		case "--policy":
-			return switchPolicy(ctx, m, args[1:], t.Out, asJSON, true)
-		case "--preview":
-			if asJSON {
-				return switchPreview(ctx, m, t.Out, true)
-			}
-			preview, e := m.PreviewSwitch(ctx)
-			if e != nil {
-				return e
-			}
-			_, err = fmt.Fprintf(t.Out, "AGY active %s   Next %s   %s\n", displayName(preview.Active), displayName(preview.Candidate), preview.Reason)
-			return err
-		default:
-			p, err = m.SwitchProfile(ctx, name, manager.SwitchOptions{})
-		}
+		p, err = m.SwitchProfile(ctx, name, manager.SwitchOptions{})
 	case "import":
 		p, err = m.ImportHome(ctx, name, args[2])
 	}

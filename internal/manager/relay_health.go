@@ -186,7 +186,8 @@ func saveRelayResult(tx *sql.Tx, r *record, result UsageResult) error {
 	// A burst of failures must not keep moving the first check into the
 	// future. A later provider Retry-After is still applied by storeUsage.
 	recheck := now.Add(5 * time.Second)
-	if r.relayRecheckPending() && r.Live.NextCheckAt.Before(recheck) {
+	// A past deadline would make fresh evidence immediately stale.
+	if r.relayRecheckPending() && r.Live.NextCheckAt.After(now) && r.Live.NextCheckAt.Before(recheck) {
 		recheck = r.Live.NextCheckAt
 	}
 	if err := saveRelay(tx, r, result, now); err != nil {
@@ -211,7 +212,7 @@ func (c *RelayCheck) needsRecheck() bool {
 		return false
 	}
 	switch c.Health {
-	case "network_error", "unavailable", "rate_limited", "forbidden", "route_error", "error":
+	case "network_error", "timeout", "unavailable", "rate_limited", "forbidden", "route_error", "error":
 		return true
 	}
 	return false

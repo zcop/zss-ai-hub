@@ -25,8 +25,10 @@ func (d *dashboard) nameKey(key byte) {
 		r.step = addChoice
 		if r.provider == agyID {
 			r.step = addHistoryChoice
-		}
-		if r.importOnly {
+			if r.importOnly {
+				r.step = addImportPath
+			}
+		} else if r.importOnly {
 			r.method = 'I'
 		}
 	case 21:
@@ -63,9 +65,14 @@ func (d *dashboard) addNameView() string {
 	}
 	if r.importOnly {
 		title, label = "Import Current Codex Login", "Save profile as"
+		if r.provider == agyID {
+			title = "Import Antigravity Login"
+		}
 	}
 	if r.hint != "" {
 		label += "\n" + r.hint
+	} else if r.importOnly && r.provider == agyID {
+		label += "\nZAI copies the login into a private home."
 	} else if r.importOnly {
 		label += "\nSwitching away saves the login privately."
 	} else {

@@ -267,6 +267,12 @@ func (d *dashboard) baseView(width, rows int, now time.Time) string {
 			}
 		}
 	}
+	if agy {
+		modeLabel = agyFamilyLabel(d.agyFamily()) + "  " + mode
+		if policy != nil && policy.QuotaPaused {
+			modeLabel += ", paused"
+		}
+	}
 	state := fit(room-6, relay, modeLabel, monitor, "Strategy "+strategy)
 	lines = append(lines, fit(width, prefix+middle(active, min(32, room-len(state))), state))
 	if len(d.rows) == 0 && d.query == "" {
@@ -372,7 +378,7 @@ func (d *dashboard) emptyView(lines []string, width, rows int, now time.Time) st
 	if rows >= 10 {
 		lines = append(lines, "")
 	}
-	lines = append(lines, "Press N to choose Codex or Antigravity.", "Then name the profile and sign in.", "Press I to import the current Codex login.")
+	lines = append(lines, "Press N to choose Codex or Antigravity.", "Then name the profile and sign in.", "Press I to import an existing login.")
 	for len(lines) < rows-2 {
 		lines = append(lines, "")
 	}

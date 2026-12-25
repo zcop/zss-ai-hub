@@ -99,7 +99,7 @@ type dropdown struct {
 
 func (d *dashboard) dropdown() dropdown {
 	key := d.panel.kind
-	first, end := d.menuRange(menus[key])
+	first, end := d.menuRange(d.menuItems())
 	m := dropdown{title: titles[key], first: first, end: end}
 	for _, entry := range d.barEntries(d.cols - 1) {
 		if entry.key == menuTab(key) {
@@ -115,6 +115,9 @@ func (d *dashboard) dropdown() dropdown {
 		inner = max(inner, len(prefix)+len(p.Name)+1)
 		m.title = prefix + middle(p.Name, d.cols-5-len(prefix))
 	}
+	if d.panel.provider == agyID && (key == keyF3 || key == keyF4) {
+		m.title = "AGY / " + m.title
+	}
 	m.span = min(d.cols-1, inner+3)
 	m.left = min(m.left, d.cols-1-m.span)
 	return m
@@ -126,9 +129,6 @@ func (d *dashboard) menuValue(key byte) string {
 	}
 	switch key {
 	case 'W', 'F', 'O', 'B':
-		if row, _ := d.selected(); key == 'O' && row.Provider == agyID {
-			return "Codex only"
-		}
 		if _, p, _ := d.selectedSwitch(); p != nil {
 			switch key {
 			case 'W':
@@ -159,6 +159,9 @@ func (d *dashboard) menuValue(key byte) string {
 	case 'T':
 		return redrawIntervals[d.redraw].String()
 	case 'H':
+		if d.panel.provider == agyID {
+			return "AGY"
+		}
 		return d.storage
 	}
 	return ""
@@ -205,7 +208,7 @@ func (d *dashboard) dashboardFrame(lines []string, width int) string {
 		lines[row] = d.paint(clipped(d.startupNotice, width), "1;36")
 	}
 	v := d.panel
-	menu := menus[v.kind]
+	menu := d.menuItems()
 	if len(menu) == 0 {
 		return strings.Join(lines, "\r\n")
 	}

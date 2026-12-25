@@ -12,13 +12,12 @@ import (
 // A preview and a committed evaluation use the same trigger. Standby
 // selection follows this check and revalidates credentials when applying.
 func (m *Manager) automaticTrigger(r record, policy SwitchPolicy, now time.Time, relay bool) (string, bool) {
-	_, worker := m.provider.(provider.Worker)
 	switch {
 	case r.ID == "":
 		return "no_default", false
 	case policy.Mode != "auto":
 		return "manual_mode", false
-	case r.storage == nil && !relay && !worker:
+	case !m.hasActivation(r, relay):
 		// Old catalogs may have a default that was never installed.
 		return "activation_required", false
 	case r.busy(now):
@@ -89,7 +88,7 @@ func (m *Manager) applySwitchEvaluation(ctx context.Context, tx *sql.Tx, current
 	reason, triggered := m.automaticTrigger(current, policy, time.Now(), relay)
 	result.Reason = reason
 	if !triggered {
-		return result, nil
+		return result, tx.Commit()
 	}
 	m.observe(&current)
 	if err := current.saveObservation(tx); err != nil {
@@ -122,10 +121,12 @@ func (m *Manager) applySwitchEvaluation(ctx context.Context, tx *sql.Tx, current
 		}
 	}
 	err = m.activate(ctx, tx, &next, reason, activationOptions{
-		requireReady: true, relayOnly: relay, restartDaemon: options.RestartDaemon,
+		requireReady: true, relayOnly: relay, restartDaemon: options.RestartDaemon, automatic: true,
 	})
 	if err != nil && !errors.Is(err, ErrSwitchRestartFailed) {
 		switch {
+		case errors.Is(err, provider.ErrWorkerBusy):
+			result.Reason = "worker_busy"
 		case errors.Is(err, ErrDaemonBusy):
 			result.Reason = "daemon_busy"
 		case errors.Is(err, ErrDaemonMustStop):

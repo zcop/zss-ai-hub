@@ -50,6 +50,39 @@ func CachedQuota(p manager.Profile) bool {
 		p.Live.Health != "" && p.Live.Health != "ready"
 }
 
+// AGYFailureLabel describes a native worker outcome without inferring an
+// HTTP status. Callers display any observed status separately.
+func AGYFailureLabel(p manager.Profile) string {
+	if p.Provider != "antigravity" || !p.Enabled || p.Status != "saved" {
+		return ""
+	}
+	switch p.Health {
+	case "verification_required":
+		return "Google verification required"
+	case "auth_required":
+		return "re-login required"
+	case "local_error":
+		return "AGY CLI unavailable"
+	case "network_error":
+		return "network error"
+	case "rate_limited":
+		return "rate limited"
+	case "unavailable":
+		return "service unavailable"
+	case "forbidden":
+		return "access denied"
+	case "model_error":
+		return "model error"
+	case "request_error":
+		return "request rejected"
+	case "timeout":
+		return "request timed out"
+	case "capacity":
+		return "model at capacity"
+	}
+	return ""
+}
+
 // HealthLabel is the full dashboard label, independent of terminal width.
 func HealthLabel(p manager.Profile, now time.Time) string {
 	if !p.Enabled {
@@ -62,8 +95,11 @@ func HealthLabel(p manager.Profile, now time.Time) string {
 		}
 		return "file error"
 	}
-	// A provider-authentication rejection takes precedence over cached quota.
-	// The user must re-login before the profile can re-enter rotation.
+	// Keep the provider's required action visible ahead of HTTP status
+	// and cached quota. Google verification is distinct from re-login.
+	if label := AGYFailureLabel(p); label != "" {
+		return label
+	}
 	if p.Health == "auth_required" || p.Health == "refresh_failed" {
 		return "re-login required"
 	}

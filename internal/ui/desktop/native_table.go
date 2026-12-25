@@ -134,6 +134,18 @@ func (ui *nativeUI) columns(gtx layout.Context, p *nativeAccount) layout.Dimensi
 		role = ui.badge("Next", ui.blue, rgb(0x253247))
 	}
 	health := p.healthLabel(gtx.Now)
+	if p.Provider == "antigravity" && p.Enabled {
+		switch health {
+		case "Google verification required":
+			health = "Verify account"
+		case "AGY CLI unavailable":
+			health = "CLI unavailable"
+		case "Model at capacity":
+			health = "At capacity"
+		case "Request timed out":
+			health = "Timed out"
+		}
+	}
 	tone := ui.healthTone(*p, health)
 	columns := []layout.FlexChild{cell(1.65, "Profile", layout.W, name)}
 	if !compact {

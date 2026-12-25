@@ -76,7 +76,7 @@ func (m *Manager) CachedUsage(ctx context.Context, target string) (CachedUsageRe
 	now := time.Now()
 	report.Account = r.displayAt(now)
 	if !policy.QuotaPaused && policy.Pools != "" {
-		report.PoolEvaluation = policy.evaluateCachedPools(r.Profile, now)
+		report.PoolEvaluation = policy.evaluateCachedPools(r, now)
 	}
 	if version >= 10 {
 		report.ExternalUsage, err = readExternalUsage(ctx, tx, r.ID)
@@ -87,7 +87,7 @@ func (m *Manager) CachedUsage(ctx context.Context, target string) (CachedUsageRe
 	return report, ctx.Err()
 }
 
-func (p SwitchPolicy) evaluateCachedPools(profile Profile, now time.Time) *PoolEvaluation {
+func (p SwitchPolicy) evaluateCachedPools(profile record, now time.Time) *PoolEvaluation {
 	evaluation := &PoolEvaluation{
 		Pools: p.Pools, Match: p.Match, Threshold: p.PoolThreshold, MaxAgeSeconds: p.MaxAgeSeconds,
 	}
@@ -97,7 +97,10 @@ func (p SwitchPolicy) evaluateCachedPools(profile Profile, now time.Time) *PoolE
 		!p.poolSnapshotFresh(quota, now) || !live.CheckedAt.Equal(quota.ObservedAt) {
 		return evaluation
 	}
-	decision := p.pools(quota, now)
+	decision := profile.evaluatePools(p, now)
 	evaluation.Fresh, evaluation.Triggered, evaluation.ReplacementUsable = true, decision.blocked, decision.usable
+	if profile.poolFamilies != nil && p.PoolThreshold == 0 {
+		evaluation.Triggered = evaluation.Triggered && profile.confirmedWorkerQuota(p, now)
+	}
 	return evaluation
 }

@@ -17,20 +17,15 @@ const switchFailureUsage = `switch codex --failure-binding [--json]
               [--family codex|review] [--for <duration>] [--json]
       Record a failure for that activation and apply the saved switch policy.`
 
-func (c codexCommands) failureBinding(ctx context.Context, args []string, out io.Writer, asJSON bool) error {
+func (c quotaCommands) failureBinding(ctx context.Context, args []string, out io.Writer, asJSON bool) error {
 	if len(args) != 0 {
-		return errors.New("usage: zai switch codex --failure-binding [--json]")
+		return fmt.Errorf("usage: zai switch %s --failure-binding [--json]", c.name())
 	}
-	root, err := managerRoot()
-	if err != nil {
-		return err
-	}
-	m, err := manager.PreviewCatalog(root, c.adapter)
+	m, err := c.preview()
 	if err != nil {
 		return err
 	}
 	defer m.Close()
-	m.SetRelayRunning(relayRunning)
 	binding, err := m.BindFailure(ctx)
 	if err != nil {
 		return err
@@ -44,8 +39,9 @@ func (c codexCommands) failureBinding(ctx context.Context, args []string, out io
 	return err
 }
 
-func (c codexCommands) reportFailure(ctx context.Context, args []string, out io.Writer, asJSON bool) error {
-	usage := errors.New("usage: zai switch codex --report-failure quota|auth --binding <token> [--family codex|review] [--for <duration>] [--json]")
+func (c quotaCommands) reportFailure(ctx context.Context, args []string, out io.Writer, asJSON bool) error {
+	families := c.adapter.Families()
+	usage := fmt.Errorf("usage: zai switch %s --report-failure quota|auth --binding <token> [--family %s|%s] [--for <duration>] [--json]", c.name(), families.Primary, families.Alternate)
 	if len(args) < 3 || len(args)%2 == 0 || (args[0] != "quota" && args[0] != "auth") {
 		return usage
 	}
@@ -61,7 +57,7 @@ func (c codexCommands) reportFailure(ctx context.Context, args []string, out io.
 		case "--binding":
 			report.Token = value
 		case "--family":
-			if value != "codex" && value != "review" {
+			if value != families.Primary && value != families.Alternate {
 				return usage
 			}
 			report.Family = value
@@ -96,7 +92,7 @@ func (c codexCommands) reportFailure(ctx context.Context, args []string, out io.
 		_, writeErr := fmt.Fprintf(out, "Recorded %s failure and switched %s to %s.\n", result.Kind, result.Previous, result.Active)
 		return errors.Join(err, writeErr)
 	}
-	reason := switchExplanation(result.Reason)
+	reason := switchExplanation(result.Reason, c.name())
 	if result.Reason == "invalid_auth_disabled" {
 		reason = "Automatic switching on invalid authentication is disabled."
 	}

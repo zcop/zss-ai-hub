@@ -7,6 +7,10 @@ import (
 )
 
 func (d *dashboard) updateWorkingSettings(key byte) operation {
+	if p, ok := d.selected(); key == captureWorking && ok && p.Provider == agyID {
+		d.message = "AGY logins are stored in private homes."
+		return nil
+	}
 	d.busy = true
 	if key == captureWorking {
 		d.message = "Capturing working login"
@@ -30,6 +34,14 @@ func (d *dashboard) updateWorkingSettings(key byte) operation {
 func (d *dashboard) settingsHelp() []string {
 	switch d.panel.kind {
 	case panelPaths:
+		if p, ok := d.selected(); ok && p.Provider == agyID {
+			return []string{
+				"Manager directory  " + d.catalogRoot,
+				"AGY credentials stay in a private home for each profile.",
+				"Use I to import a saved .gemini folder.",
+				"Shared history gives the worker read and write access to native AGY chats.",
+			}
+		}
 		return []string{
 			"Manager directory  " + d.catalogRoot,
 			"Credential storage  " + d.storage,

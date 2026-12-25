@@ -36,6 +36,9 @@ func (h Handler) listProfiles(snapshot manager.DashboardSnapshot) string {
 func quotaText(p manager.Profile) string {
 	title := fmt.Sprintf("`%s` · %s", p.Name, ui.HealthLabel(p, time.Now()))
 	if p.Quota == nil {
+		if p.Provider == "antigravity" && (p.Health == "auth_required" || p.Health == "verification_required" || p.Health == "local_error") {
+			return title
+		}
 		return title + "\n\nNo saved quota. Try `//zai usage refresh`."
 	}
 	label := "Remaining"

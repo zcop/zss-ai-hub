@@ -215,6 +215,19 @@ func (m *Manager) UpdatePolicyOptions(ctx context.Context, options PolicyOptions
 		slices.Sort(names)
 		p.Pools = strings.Join(slices.Compact(names), ",")
 	}
+	// A single AGY threshold edit must affect the rule currently in use.
+	// An explicit pool threshold always takes precedence.
+	if p.Pools != "" && options.PoolThreshold == nil {
+		f := quotaFamilies(m.provider)
+		if f.CombinedPoolLimits {
+			switch {
+			case p.Pools == f.Alternate && options.AlternateThreshold != nil:
+				p.PoolThreshold = p.AlternateThreshold
+			case options.Threshold != nil:
+				p.PoolThreshold = p.Threshold
+			}
+		}
+	}
 	if err := p.validate(); err != nil {
 		return SwitchPolicy{}, err
 	}
@@ -225,6 +238,18 @@ func (m *Manager) UpdatePolicyOptions(ctx context.Context, options PolicyOptions
 }
 
 func (m *Manager) savePolicy(tx *sql.Tx, previous, p SwitchPolicy) error {
+	if p.Pools != previous.Pools && p.Pools != "" {
+		f := quotaFamilies(m.provider)
+		if f.CombinedPoolLimits && p.includesPool(f.Primary) != p.includesPool(f.Alternate) {
+			family := f.Primary
+			if p.includesPool(f.Alternate) {
+				family = f.Alternate
+			}
+			if err := saveWorkerFamily(tx, m.provider.ID(), family); err != nil {
+				return err
+			}
+		}
+	}
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return err

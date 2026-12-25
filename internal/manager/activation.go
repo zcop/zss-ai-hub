@@ -17,9 +17,17 @@ type activationOptions struct {
 	relayOnly     bool
 	restartDaemon bool
 	explicitNext  bool
+	automatic     bool
 	reapply       bool
 	route         *familyRoute
 	source        *record
+}
+
+// Workers and the HTTPS relay use the selected profile directly. A
+// standalone shared-home client also needs an installed working login.
+func (m *Manager) hasActivation(current record, relay bool) bool {
+	_, worker := m.provider.(provider.Worker)
+	return current.ID != "" && (worker || relay || current.storage != nil)
 }
 
 func (opts activationOptions) checkReady(target record) error {
@@ -45,8 +53,22 @@ func (m *Manager) activate(ctx context.Context, tx *sql.Tx, target *record, reas
 			if err := m.checkWorker(ctx, tx, worker, *target); err != nil {
 				return err
 			}
+			if opts.automatic || opts.route != nil && !opts.explicitNext {
+				// A finishing turn can rotate the login between route
+				// evaluation and acquisition of the exclusive turn lock.
+				if err := m.validateWorkerRoute(tx, *target, opts.automatic); err != nil {
+					return err
+				}
+			} else if _, err := m.validatedSnapshot(*target); err != nil {
+				return err
+			}
 			if err := opts.checkReady(*target); err != nil {
 				return err
+			}
+			if opts.route != nil {
+				if err := m.selectWorkerFamily(tx, target, opts.route.family); err != nil {
+					return err
+				}
 			}
 			if err := m.selectProfile(tx, target.ID, reason); err != nil {
 				return err

@@ -19,6 +19,7 @@ type Session struct {
 	mu      sync.Mutex
 	process Process
 	config  Config
+	store   os.FileInfo
 	lease   io.Closer
 	timer   *time.Timer
 	closed  bool
@@ -44,6 +45,35 @@ func (s *Session) Close() {
 	defer s.mu.Unlock()
 	s.closed = true
 	s.release()
+}
+
+// BindConversation pins an explicit resume to its original store before
+// model routing can change the active profile. It never starts a process.
+func (s *Session) BindConversation(ctx context.Context, id string, home func(context.Context) (string, error)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.config.Conversation != "" {
+		return nil
+	}
+	if !ValidID(id) {
+		return ErrHistory
+	}
+	return withTurnLock(ctx, s.Root, func() error {
+		root, err := home(ctx)
+		if err != nil {
+			return err
+		}
+		cfg := Config{Home: filepath.Join(root, ".gemini"), Conversation: id}
+		cfg.History, err = ResolveHistory(cfg.Home)
+		if err != nil {
+			return err
+		}
+		if err := s.checkHistory(cfg); err != nil {
+			return err
+		}
+		s.config = cfg
+		return nil
+	})
 }
 
 func (s *Session) Turn(ctx context.Context, prompt string) (Result, error) {
@@ -86,7 +116,9 @@ func (s *Session) Turn(ctx context.Context, prompt string) (Result, error) {
 			s.lease, err = acquireLease(s.Root, result.Conversation)
 			if err != nil {
 				s.release()
-				return err
+				// The first turn already ran. A lease conflict here must
+				// never be reported as a safe pre-delivery rejection.
+				return ErrWorkerFailed
 			}
 		}
 		s.config.Conversation = result.Conversation
@@ -106,14 +138,9 @@ func (s *Session) open(ctx context.Context, cfg Config) error {
 			return err
 		}
 		s.lease = lease
-		dir := historyDir(cfg.Home)
-		if cfg.History.Source != "" {
-			dir = cfg.History.Source
-		}
-		info, err := os.Lstat(filepath.Join(dir, id+".db"))
-		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-			return ErrHistory
-		}
+	}
+	if err := s.checkHistory(cfg); err != nil {
+		return err
 	}
 	start := s.Start
 	if start == nil {

@@ -17,6 +17,31 @@ func historyDir(gemini string) string {
 	return filepath.Join(gemini, "antigravity-cli", "conversations")
 }
 
+// A copied conversation ID in a second private home may have diverged.
+// Only resume across profiles when both use the same verified directory.
+// Keep its identity even after the worker is idle or a switch is rejected.
+func (s *Session) checkHistory(cfg Config) error {
+	dir := cfg.History.Source
+	if dir == "" {
+		dir = historyDir(cfg.Home)
+	}
+	store, err := os.Stat(dir)
+	if err != nil || !store.IsDir() {
+		return ErrHistory
+	}
+	if cfg.Conversation != "" {
+		if s.store != nil && !os.SameFile(s.store, store) {
+			return ErrHistory
+		}
+		info, err := os.Lstat(filepath.Join(dir, cfg.Conversation+".db"))
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return ErrHistory
+		}
+	}
+	s.store = store
+	return nil
+}
+
 func realHistory(create bool) (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || !filepath.IsAbs(home) {

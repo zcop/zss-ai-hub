@@ -75,7 +75,11 @@ func (d *dashboard) openQuotaPicker() {
 			profiles = append(profiles, p)
 		}
 	}
-	e.picker = newPoolPicker(profiles, e.original.Pools, e.draft.Pools)
+	var defaults []string
+	if e.provider == agyID {
+		defaults = []string{"gemini", "other"}
+	}
+	e.picker = newPoolPicker(profiles, e.original.Pools, e.draft.Pools, defaults...)
 	if !e.advanced && len(e.picker.names) == 0 {
 		// The built-in Codex families are available before the first check.
 		e.picker.names = []string{"codex", "review"}
@@ -88,21 +92,6 @@ func (d *dashboard) policyKey(key byte) operation {
 		return d.openPolicySetting(key)
 	}
 	switch {
-	case e.provider == agyID:
-		switch key {
-		case 27:
-			d.editor = nil
-			d.message = "Policy edit canceled."
-		case 's', 'S', '\r', '\n':
-			return d.savePolicy()
-		case 'w', 'W', 'p', 'P', 'b', 'B', '+', '=', '-':
-			e.quotaKey(key, d.cols-1, d.height)
-		case '[':
-			adjustThreshold(&e.draft.AlternateThreshold, '-')
-		case ']':
-			adjustThreshold(&e.draft.AlternateThreshold, '+')
-		}
-		return nil
 	case e.preset != nil:
 		return d.presetKey(key)
 	case e.action == editAdvancedPolicy:
@@ -110,6 +99,8 @@ func (d *dashboard) policyKey(key byte) operation {
 	case e.field != 0:
 		e.edit(key)
 		return nil
+	case e.provider == agyID:
+		return d.agyPolicyKey(key)
 	case e.advanced && e.picker != nil:
 		e.poolKey(key, d.cols-1, d.height)
 		return nil
@@ -144,7 +135,7 @@ func (d *dashboard) savePolicy() operation {
 	d.editor = nil
 	// In the checklist +/- edits the displayed rule. Discard changes to the
 	// hidden rule if the user changed their pool selection before saving.
-	if e.picker != nil && !e.advanced {
+	if e.provider != agyID && e.picker != nil && !e.advanced {
 		if e.draft.Pools == "" {
 			e.draft.PoolThreshold, e.draft.Match = e.original.PoolThreshold, e.original.Match
 		} else {
@@ -155,7 +146,10 @@ func (d *dashboard) savePolicy() operation {
 		d.message = "Policy unchanged."
 		return nil
 	}
-	d.busy, d.policy, d.message = true, nil, "Saving policy..."
+	d.busy, d.message = true, "Saving policy..."
+	if e.provider != agyID {
+		d.policy = nil
+	}
 	return d.profileAction(e.provider, e.save)
 }
 
@@ -188,6 +182,8 @@ func (e *policyEditor) quotaKey(key byte, width, rows int) {
 		threshold := &p.Threshold
 		if p.Pools != "" {
 			threshold = &p.PoolThreshold
+		} else if e.provider == agyID {
+			return
 		}
 		adjustThreshold(threshold, key)
 	case '[':
@@ -275,7 +271,13 @@ func (e *policyEditor) save(ctx context.Context, m *manager.Manager) string {
 		return "Saved advanced routing."
 	}
 	if e.provider == agyID {
-		return fmt.Sprintf("Saved AGY policy - %s, %s, Gemini %g%%, other %g%%", saved.Mode, strategyLabel(saved.Strategy), saved.Threshold, saved.AlternateThreshold)
+		if saved.QuotaPaused {
+			return "Saved AGY policy - quota rules paused."
+		}
+		if saved.Pools != "" {
+			return fmt.Sprintf("Saved AGY pools - %s at %g%%, max age %ds", agyPoolLabels(saved), saved.PoolThreshold, saved.MaxAgeSeconds)
+		}
+		return fmt.Sprintf("Saved AGY policy - %s, %s, Gemini %g%%, Claude/GPT %g%%", saved.Mode, strategyLabel(saved.Strategy), saved.Threshold, saved.AlternateThreshold)
 	}
 	if changes.DaemonPolicy != "" {
 		return "Saved daemon policy - " + saved.DaemonPolicy

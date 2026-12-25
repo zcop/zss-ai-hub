@@ -254,7 +254,7 @@ func (m *Manager) finishUsage(ctx context.Context, adapter provider.QuotaSelecto
 		r.Relay, job.record.Relay = nil, nil
 	}
 	switch {
-	case (result.Health == "network_error" || result.Health == "proxy_error") && r.keepHealthOnDisconnect(now):
+	case (result.Health == "network_error" || result.Health == "proxy_error" || result.Health == "timeout") && r.keepHealthOnDisconnect(now):
 		err = job.record.deferDisconnectedCheck(tx, now)
 	case result.Health == "ready" && (job.routeHealth == "proxy_error" || job.routeHealth == "network_error") && m.relayActive():
 		if err = saveQuota(tx, adapter, &job.record, result, now); err != nil {
@@ -283,6 +283,9 @@ func (m *Manager) finishUsage(ctx context.Context, adapter provider.QuotaSelecto
 		err = saveUsage(tx, adapter, &job.record, result, now)
 	}
 	if err != nil {
+		return false, err
+	}
+	if err := job.record.finishWorkerCheck(tx, job.started, now); err != nil {
 		return false, err
 	}
 	if result.Health == "ready" && job.refillRoute == nil {

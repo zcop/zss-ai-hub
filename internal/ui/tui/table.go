@@ -38,7 +38,20 @@ func (d *dashboard) tableRow(l layout, p manager.Profile, selected, next bool, n
 	}
 	label := status(p, now)
 	if len(label) > l.health {
-		label = map[string]string{"re-login required": "re-login", "sign-in required": "re-login", "refresh needed": "refresh", "rate limited": "limited", "network error": "offline", "route error": "route", "login changed": "changed", "invalid response": "bad reply", "unsupported": "no usage", "unavailable": "upstream", "check failed": "failed", "storage error": "file error"}[label]
+		label = map[string]string{
+			"Google verification required": "verify",
+			"AGY CLI unavailable":          "CLI error",
+			"service unavailable":          "upstream",
+			"access denied":                "denied",
+			"model error":                  "model",
+			"request rejected":             "rejected",
+			"request timed out":            "timeout",
+			"model at capacity":            "capacity",
+			"re-login required":            "re-login", "sign-in required": "re-login", "refresh needed": "refresh",
+			"rate limited": "limited", "network error": "offline", "route error": "route",
+			"login changed": "changed", "invalid response": "bad reply", "unsupported": "no usage",
+			"unavailable": "upstream", "check failed": "failed", "storage error": "file error",
+		}[label]
 		if label == "" {
 			label = "error"
 		}

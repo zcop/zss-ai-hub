@@ -262,7 +262,7 @@ func (d *dashboard) action(key byte) operation {
 	case 'y', 'Y':
 		return d.updateWorkingSettings(acknowledgeRestart)
 	case 'i', 'I':
-		d.login = &loginDialog{step: addName, provider: "codex", importOnly: true, name: "work"}
+		d.login = &loginDialog{step: addProviderChoice, importOnly: true}
 	case 'n', 'N':
 		d.login = &loginDialog{step: addProviderChoice}
 	case 'J':
@@ -287,7 +287,11 @@ func (d *dashboard) action(key byte) operation {
 			return nil
 		}
 		switch {
-		case p.Provider == agyID && key != 'l' && key != 'L':
+		case key == 'l' || key == 'L':
+			d.panel = panel{kind: panelRename, provider: p.Provider, id: p.ID, name: p.Name, text: p.Name}
+		case key == 16:
+			d.panel = panel{kind: panelInterval, provider: p.Provider, id: p.ID, name: p.Name}
+		case p.Provider == agyID:
 			switch key {
 			case 5:
 				return d.profileAction(agyID, d.showEmail(p))
@@ -310,10 +314,6 @@ func (d *dashboard) action(key byte) operation {
 			}
 		case key == 5:
 			return d.showEmail(p)
-		case key == 'l' || key == 'L':
-			d.panel = panel{kind: panelRename, provider: p.Provider, id: p.ID, name: p.Name, text: p.Name}
-		case key == 16:
-			d.panel = panel{kind: panelInterval, id: p.ID, name: p.Name}
 		case !p.Enabled:
 			d.message = "Disabled profile. Press E to enable."
 		case key == keyRefill:
@@ -338,6 +338,10 @@ func (d *dashboard) action(key byte) operation {
 }
 
 func (d *dashboard) confirmWeeklyStart() operation {
+	if p, ok := d.selected(); ok && p.Provider == agyID {
+		d.message = "Weekly window pings are only available for Codex."
+		return nil
+	}
 	d.panel = panel{kind: panelConfirm, action: startWeekly}
 	return nil
 }

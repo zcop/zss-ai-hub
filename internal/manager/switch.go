@@ -127,6 +127,13 @@ func (m *Manager) selectProfile(tx *sql.Tx, id, reason string) error {
 	if previous.String == id {
 		return nil
 	}
+	// A pending or confirmed native rejection belongs to one activation.
+	// Switching away and back must not revive it.
+	if previous.Valid && quotaFamilies(m.provider).CombinedPoolLimits {
+		if _, err := tx.Exec("DELETE FROM relay_checks WHERE profile_id=? AND (health GLOB ? OR health=?)", previous.String, workerQuotaPrefix+"*", workerAuthCheck); err != nil {
+			return err
+		}
+	}
 	if id == "" {
 		_, err = tx.Exec("DELETE FROM active_profiles WHERE provider=?", provider)
 	} else {

@@ -51,9 +51,14 @@ func historyReason(reason string) string {
 	code, relay := strings.CutPrefix(reason, "relay_")
 	label := map[string]string{
 		"resumed": "resumed", "manual": "manual", "next": "next", "launch": "launch", "disabled": "disabled",
-		"quota": "quota", "quota_retry": "quota retry", "pool_quota": "pool quota", "auth_required": "sign-in",
+		"worker_quota":          "quota rejected",
+		"verification_required": "Google verification",
+		"quota":                 "quota", "quota_retry": "quota retry", "pool_quota": "pool quota", "auth_required": "sign-in",
 		"refresh_failures": "check failures",
 		"route_codex":      "Codex route", "route_review": "Review route",
+		"route_gemini": "Gemini route", "route_other": "Claude/GPT route",
+		"next_gemini": "next Gemini", "next_other": "next Claude/GPT",
+		"external_quota": "quota report", "external_auth": "sign-in report",
 	}[code]
 	if label == "" {
 		return "unknown"

@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"zss.local/zai/internal/manager"
+	"zss.local/zai/internal/manager/provider"
 )
 
 func (c codexCommands) switchPreset(ctx context.Context, args []string, out io.Writer, asJSON bool) error {
@@ -100,9 +101,9 @@ func (c codexCommands) switchPreset(ctx context.Context, args []string, out io.W
 	return err
 }
 
-func switchEvaluate(ctx context.Context, m *manager.Manager, options manager.SwitchOptions, out io.Writer, asJSON bool) error {
+func switchEvaluate(ctx context.Context, m *manager.Manager, name string, options manager.SwitchOptions, out io.Writer, asJSON bool) error {
 	result, err := m.EvaluateSwitchWithOptions(ctx, options)
-	if err != nil && !errors.Is(err, manager.ErrSwitchBlocked) && !errors.Is(err, manager.ErrSwitchRestartFailed) {
+	if err != nil && !errors.Is(err, manager.ErrSwitchBlocked) && !errors.Is(err, manager.ErrSwitchRestartFailed) && !errors.Is(err, provider.ErrWorkerBusy) {
 		return err
 	}
 	var writeErr error
@@ -113,7 +114,7 @@ func switchEvaluate(ctx context.Context, m *manager.Manager, options manager.Swi
 	} else if result.Switched {
 		_, writeErr = fmt.Fprintf(out, "Switched %s to %s (%s).\n", result.Previous, result.Active, result.Reason)
 	} else {
-		_, writeErr = fmt.Fprintf(out, "Active %s\t%s\n", displayName(result.Active), switchExplanation(result.Reason))
+		_, writeErr = fmt.Fprintf(out, "Active %s\t%s\n", displayName(result.Active), switchExplanation(result.Reason, name))
 	}
 	return errors.Join(err, writeErr)
 }

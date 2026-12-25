@@ -15,7 +15,7 @@ func (r record) keepHealthOnDisconnect(now time.Time) bool {
 	if live == nil || live.CheckedAt.After(now) {
 		return false
 	}
-	if r.authRejected() || live.RetryAt != nil && live.RetryAt.After(now) ||
+	if r.workerAccessDenied() || r.authRejected() || live.RetryAt != nil && live.RetryAt.After(now) ||
 		r.relayQuotaBlocked(now) || r.hasCurrentWeeklyDepletion(now) {
 		return true
 	}
@@ -53,19 +53,26 @@ func saveUsage(tx *sql.Tx, adapter provider.QuotaSelector, r *record, result Usa
 	switch result.Health {
 	case "ready":
 		next = now.Add(r.RefreshInterval())
-		selection := adapter.SelectionQuota(result)
-		if selection.ValidUntil != nil && selection.ValidUntil.Before(next) {
+		if _, ok := adapter.(provider.HomeUsage); ok {
+			// Worker families expire independently. An elapsed Gemini reset
+			// must not mark a fresh reading of another family stale.
+			for _, w := range result.Windows {
+				if w.ResetAt == nil {
+					continue
+				}
+				reset := *w.ResetAt
+				if !reset.After(now) {
+					reset = now.Add(time.Minute)
+				}
+				if reset.Before(next) {
+					next = reset
+				}
+			}
+		} else if selection := adapter.SelectionQuota(result); selection.ValidUntil != nil && selection.ValidUntil.Before(next) {
 			next = *selection.ValidUntil
 			if !next.After(now) {
 				result.Health = "stale"
 				next = now.Add(time.Minute)
-			}
-		}
-		if _, ok := adapter.(provider.HomeUsage); ok {
-			for _, w := range result.Windows {
-				if w.ResetAt != nil && w.ResetAt.After(now) && w.ResetAt.Before(next) {
-					next = *w.ResetAt
-				}
 			}
 		}
 		if r.ExpiresAt != nil && r.ExpiresAt.After(now) && r.ExpiresAt.Before(next) {
@@ -78,9 +85,9 @@ func saveUsage(tx *sql.Tx, adapter provider.QuotaSelector, r *record, result Usa
 			}
 			next = policy.poolDeadline(next, now, result.Windows)
 		}
-	case "unsupported", "auth_required":
+	case "unsupported", "auth_required", "verification_required":
 		// Expired and API-key profiles can be repaired outside ZAI.
-	case "network_error", "unavailable", "rate_limited", "credentials_rotated", "proxy_error":
+	case "network_error", "timeout", "unavailable", "rate_limited", "credentials_rotated", "proxy_error":
 		next = now.Add(time.Minute)
 	default:
 		next = now.Add(5 * time.Minute)
@@ -96,13 +103,17 @@ func storeUsage(tx *sql.Tx, adapter provider.QuotaSelector, r *record, result Us
 	switch result.Health {
 	case "ready", "stale", "unsupported", "credentials_rotated":
 		// None of these is evidence of a broken profile or service.
-	case "proxy_error", "network_error":
+	case "proxy_error", "network_error", "timeout", "capacity", "model_error", "request_error":
 		// An interrupted check supplies no new evidence about the account.
 		if r.Live != nil {
 			live.ConsecutiveFailures = r.Live.ConsecutiveFailures
 		}
 	default:
 		live.ConsecutiveFailures = 1
+		if result.Health == "local_error" && r.poolFamilies != nil && r.Status == "saved" {
+			// A CLI launch problem says nothing about the login.
+			live.ConsecutiveFailures = 0
+		}
 		if r.Live != nil {
 			live.ConsecutiveFailures += r.Live.ConsecutiveFailures
 		}
@@ -132,6 +143,13 @@ func saveQuota(tx *sql.Tx, adapter provider.QuotaSelector, r *record, result Usa
 	data, err := json.Marshal(r.Quota)
 	if err != nil {
 		return err
+	}
+	if r.workerAlternate {
+		// Persist the adapter's default projection for older readers.
+		// Return the same selected balances as subsequent catalog reads.
+		if families, ok := adapter.(provider.QuotaFamilies); ok {
+			r.Quota.Selection, _ = families.FamilyQuota(r.Quota, r.PrimaryFamily())
+		}
 	}
 	_, err = tx.Exec(`INSERT INTO quota_snapshots(profile_id,snapshot) VALUES(?,?)
 			ON CONFLICT(profile_id) DO UPDATE SET snapshot=excluded.snapshot`, r.ID, string(data))

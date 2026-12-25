@@ -10,6 +10,7 @@ import (
 // selection recheck the winning file before committing a change.
 type SwitchPreview struct {
 	Policy    SwitchPolicy `json:"policy"`
+	Family    string       `json:"family,omitempty"`
 	Active    string       `json:"active,omitempty"`
 	Candidate string       `json:"candidate,omitempty"`
 	Automatic bool         `json:"would_switch_automatically"`
@@ -107,7 +108,7 @@ func (m *Manager) dashboardSnapshot(ctx context.Context, tx *sql.Tx) (DashboardS
 			}
 		}
 	}
-	preview := SwitchPreview{Policy: policy, Active: current.Name}
+	preview := SwitchPreview{Policy: policy, Active: current.Name, Family: current.QuotaFamily}
 	if best := bestStandby(records, current.Name, policy, now); best >= 0 {
 		preview.Candidate = records[best].Name
 		snapshot.CandidateID = records[best].ID

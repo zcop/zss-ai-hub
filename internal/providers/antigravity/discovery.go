@@ -18,10 +18,14 @@ import (
 
 var errDiscovery = errors.New("Antigravity discovery failed, check the native CLI and profile")
 
-type boundedOutput struct{ buf bytes.Buffer }
+type boundedOutput struct {
+	buf      bytes.Buffer
+	overflow bool
+}
 
 func (b *boundedOutput) Write(p []byte) (int, error) {
 	if b.buf.Len()+len(p) > 1<<20 {
+		b.overflow = true
 		return 0, errDiscovery
 	}
 	return b.buf.Write(p)
@@ -29,7 +33,7 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 
 // Do not inherit the working directory, gateway, API keys, keyring or
 // proxy settings. The CLI owns renewal within this profile's private home.
-func (a Adapter) probe(ctx context.Context, home string, expected []byte, args ...string) ([]byte, error) {
+func probeCommand(ctx context.Context, home string, expected []byte, args ...string) (*exec.Cmd, error) {
 	binary, err := exec.LookPath("agy")
 	if err != nil || !filepath.IsAbs(binary) {
 		return nil, ErrMissingCLI
@@ -45,6 +49,14 @@ func (a Adapter) probe(ctx context.Context, home string, expected []byte, args .
 	cmd.Dir = home
 	cmd.Env = privateEnvironment(home)
 	cmd.WaitDelay = time.Second
+	return cmd, nil
+}
+
+func (a Adapter) probe(ctx context.Context, home string, expected []byte, args ...string) ([]byte, error) {
+	cmd, err := probeCommand(ctx, home, expected, args...)
+	if err != nil {
+		return nil, err
+	}
 	var out boundedOutput
 	cmd.Stdout = &out
 	if err = cmd.Run(); err != nil {

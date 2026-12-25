@@ -40,7 +40,7 @@ func (p Profile) health(now time.Time) string {
 		return "refresh_needed"
 	case p.Live == nil || p.Quota == nil:
 		return "pending"
-	case !p.freshQuota(now):
+	case !p.freshQuota(now) || p.Quota.Selection.ValidUntil != nil && !p.Quota.Selection.ValidUntil.After(now):
 		return "stale"
 	case p.Quota.Selection.Exhausted:
 		return "depleted"

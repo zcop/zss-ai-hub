@@ -163,8 +163,8 @@ func (d *dashboard) policyPrompt() string {
 		prompt = e.hint
 	}
 	title := "Error failover and routing"
-	if e.action == editAdvancedPolicy {
-		title = "Error failover and routing"
+	if e.provider == agyID {
+		title = "AGY switching and quota"
 	}
 	return d.prompt(title, prompt, e.entry)
 }

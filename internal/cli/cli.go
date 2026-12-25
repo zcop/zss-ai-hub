@@ -45,19 +45,47 @@ Usage: zai [command]
   usage agy <profile|@id> --interval <duration|default> [--json]
   usage agy [profile|@id|--active|--due] [--json]
   usage agy --cached [profile|@id] [--json]
-  switch agy <profile|@id>|--history|--preview [--json]
+  usage agy <profile|@id> --record [--short-remaining <percent>]
+             [--weekly-remaining <percent>] [--json]
+      Record profile-level estimates for reports only. Family quotas and switching stay unchanged.
+      --short-status and --weekly-status accept known or unknown.
+      --short-reset and --weekly-reset accept an RFC3339 time or none.
+  switch agy <profile|@id>|--preview|--evaluate [--json]
+      --evaluate applies the saved policy once using cached usage.
+  switch agy --history [--limit 1..1000] [--json]
   switch agy --policy [--mode manual|auto] [--strategy flat|smart|round-robin]
              [--threshold PERCENT] [--other-threshold PERCENT] [--quota on|off]
+             [--fallback strict-family|same-family-first|same-account-first]
+             [--pools <id,id...>|none] [--match any|all]
+             [--pool-threshold <percent>] [--max-age <seconds>]
              [--failures COUNT] [--invalid-auth on|off] [--json]
-      flat uses a sequential profile list; smart equalizes weekly quota;
-      round-robin is the legacy alias for flat.
+      flat follows the profile list. smart equalizes weekly quota. round-robin is an alias for flat.
+      --pools none follows the selected family (Gemini --threshold, Claude/GPT --other-threshold).
+      --pools gemini or --pools other watches one family. --pools gemini,other watches both.
+      --threshold sets the active limit. --pool-threshold overrides it. With --match any (default),
+      either low pool triggers a switch and the standby needs both ready. --match all waits for both.
+      Low means 5h or weekly quota at or below the threshold.
+      At 0%, only a confirmed quota rejection triggers quota failover.
   switch agy --next [@id] [--family gemini|other] [--json]
+      Without --family, use the selected family. The initial family is gemini.
+  switch agy --failure-binding [--json]
+  switch agy --report-failure quota|auth --binding <token>
+             [--family gemini|other] [--for <duration>] [--json]
+      Get the binding before an external AGY request. Report a rejection against that activation.
+      Quota holds affect one family. Authentication failures affect the whole profile.
+  switch agy --route gemini|other [--fallback strict-family|same-family-first|same-account-first]
+             [--apply] [--json]
+      Preview a cached route. --apply can switch the profile for the next turn in auto mode.
+      The caller chooses a model in the returned family. Other covers Claude and GPT.
   rename agy <profile|@id> <new> [--json]
-  enable agy <profile|@id> [--clear-hold] [--json]
-  disable agy <profile|@id> [--for <duration>] [--json]
+  enable agy <profile|@id> [--clear-hold [--family gemini|other]] [--json]
+  disable agy <profile|@id> [--for <duration> [--family gemini|other]] [--json]
   remove|restore agy <profile|@id> [--json]
   launch agy --relay [--conversation UUID] [--model NAME]
       Native worker. Reads stream-json user events from stdin.
+      For reporting failures, --model gemini-* identifies the Gemini quota family.
+      --model claude-* and --model gpt-* use other. The model never changes the saved policy.
+      A family hold requires a recognized model. Resume across profiles requires shared history.
       Send //zai help as a user message for local relay commands.
   login codex <profile> [--device-auth | --with-api-key] [--activate] [--json]
   relogin codex <profile|@id> [--device-auth] [--activate] [--json]

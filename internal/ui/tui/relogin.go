@@ -15,6 +15,7 @@ const (
 	addProviderChoice
 	addHistoryChoice
 	addName
+	addImportPath
 	addChoice
 )
 
@@ -27,6 +28,7 @@ type loginDialog struct {
 	choice             int
 	method             byte
 	importOnly         bool
+	path               string
 	hint               string
 }
 
@@ -46,7 +48,7 @@ func (d *dashboard) loginKey(key byte) {
 		return
 	}
 	r := d.login
-	if key == 27 || r.step != addName && (key == 'q' || key == 'Q') {
+	if key == 27 || r.step != addName && r.step != addImportPath && (key == 'q' || key == 'Q') {
 		switch {
 		case r.importOnly:
 			d.message = "Import canceled."
@@ -64,6 +66,10 @@ func (d *dashboard) loginKey(key byte) {
 	}
 	if r.step == addName {
 		d.nameKey(key)
+		return
+	}
+	if r.step == addImportPath {
+		r.importPathKey(key)
 		return
 	}
 	switch key {
@@ -93,12 +99,24 @@ func (d *dashboard) loginView() string {
 	if r.step == addName {
 		return d.addNameView()
 	}
+	if r.step == addImportPath {
+		label := "Enter or paste the saved .gemini folder.\nExample  ~/.gemini    Ctrl+U clear"
+		if r.hint != "" {
+			label += "\n" + r.hint
+		}
+		return d.prompt("AGY / Import login", label, r.path)
+	}
 	const hint = "Tab select   Enter confirm   Esc cancel"
 	if r.step == addProviderChoice {
-		return d.dialog("Sign in / Select provider", []string{"Choose the provider for the new profile."}, []string{"OpenAI Codex", "Google Antigravity"}, r.choice, hint)
+		title := "Sign in / Select provider"
+		if r.importOnly {
+			title = "Import / Select provider"
+		}
+		return d.dialog(title, []string{"Choose the provider for the new profile."}, []string{"OpenAI Codex", "Google Antigravity"}, r.choice, hint)
 	}
 	if r.step == addHistoryChoice {
-		return d.dialog("AGY / Conversation history", []string{"Shared gives this profile read and write access to all native AGY conversations."}, []string{"Private", "Shared"}, r.choice, hint)
+		body := []string{"Private starts with empty history.", "Shared lets this profile read and write all native AGY conversations."}
+		return d.dialog("AGY / Conversation history", body, []string{"Private", "Shared"}, r.choice, hint)
 	}
 	title := "Sign in to " + r.name
 	if r.provider == agyID {
@@ -123,7 +141,7 @@ func (d *dashboard) loginMouse(event mouseEvent) operation {
 	case -2:
 		d.loginKey(27)
 	case 0, 1:
-		if d.login.step != addName {
+		if d.login.step != addName && d.login.step != addImportPath {
 			d.login.choice = hit
 			d.loginKey('\r')
 		}

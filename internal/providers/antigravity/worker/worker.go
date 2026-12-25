@@ -5,6 +5,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +16,11 @@ var (
 	ErrConversationBusy = errors.New("another worker owns this conversation, close that frontend or wait for its idle timeout")
 	ErrSwitchBusy       = errors.New("Antigravity is processing a turn or switching profiles, retry when idle")
 	ErrWorkerFailed     = errors.New("Antigravity worker stopped, review any tool effects before continuing")
+	ErrWorkerStart      = errors.New("cannot start the Antigravity worker, check the CLI and workspace")
+	ErrWorkerStream     = fmt.Errorf("incomplete response stream: %w", ErrWorkerFailed)
+	ErrWorkerProtocol   = fmt.Errorf("invalid stream-json response: %w", ErrWorkerFailed)
+	ErrWorkerMismatch   = fmt.Errorf("unexpected conversation ID: %w", ErrWorkerFailed)
+	ErrQuotaRejected    = fmt.Errorf("model quota rejected: %w", ErrWorkerFailed)
 	ErrHistory          = errors.New("conversation unavailable in this profile, switch back or start a new chat")
 )
 

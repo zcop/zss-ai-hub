@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +14,10 @@ import (
 
 func (c codexCommands) accountCommand(ctx context.Context, command string, args []string, out io.Writer) error {
 	args, jsonOutput := splitJSON(args)
+	quota := quotaCommands{c, c.adapter}
+	if handled, err := quota.handle(ctx, command, args, out, jsonOutput); handled {
+		return err
+	}
 	if command == "switch" && len(args) > 0 && args[0] == "--storage" {
 		return c.setCredentialStorage(ctx, args[1:], out, jsonOutput)
 	}
@@ -48,33 +51,11 @@ func (c codexCommands) accountCommand(ctx context.Context, command string, args 
 		}
 		return c.reapplyWorkingCommand(ctx, out, jsonOutput, len(args) == 2)
 	}
-	if command == "switch" && len(args) > 1 && args[0] == "--history" {
-		return c.limitedSwitchHistory(ctx, args[1:], out, jsonOutput)
-	}
 	if command == "usage" && len(args) == 1 && args[0] == "--refill" {
 		return c.activeRefillCommand(ctx, out, jsonOutput)
 	}
 	if command == "models" {
 		return c.modelCommand(ctx, args, out, jsonOutput)
-	}
-	if len(args) > 0 && command == "usage" && args[0] == "--cached" {
-		return c.cachedUsage(ctx, args[1:], out, jsonOutput)
-	}
-	if len(args) > 0 && command == "switch" && args[0] == "--route" {
-		return c.switchRoute(ctx, args[1:], out, jsonOutput)
-	}
-	if len(args) > 0 && command == "switch" {
-		switch args[0] {
-		case "--next":
-			return switchNextCommand(ctx, c, c.adapter.Families(), args[1:], out, jsonOutput)
-		case "--failure-binding":
-			return c.failureBinding(ctx, args[1:], out, jsonOutput)
-		case "--report-failure":
-			return c.reportFailure(ctx, args[1:], out, jsonOutput)
-		}
-	}
-	if (command == "enable" || command == "disable") && slices.Contains(args, "--family") {
-		return c.familyHoldCommand(ctx, command, args, out, jsonOutput)
 	}
 	if command == "usage" && len(args) > 0 && args[0] == "--due" {
 		if len(args) != 1 {
@@ -91,9 +72,6 @@ func (c codexCommands) accountCommand(ctx context.Context, command string, args 
 	case "enable", "disable", "rename", "remove", "restore":
 		return editProfile(ctx, c, command, args, out, jsonOutput)
 	case "usage":
-		if len(args) >= 2 && args[1] == "--record" {
-			return c.recordUsage(ctx, args, out, jsonOutput)
-		}
 		if len(args) >= 2 && args[1] == "--interval" {
 			return editProfile(ctx, c, command, args, out, jsonOutput)
 		}
@@ -112,12 +90,11 @@ func (c codexCommands) accountCommand(ctx context.Context, command string, args 
 		if len(args) > 0 && args[0] == "--preset" {
 			return c.switchPreset(ctx, args[1:], out, jsonOutput)
 		}
-		if len(args) > 1 && args[len(args)-1] == "--force" &&
-			(args[0] == "--evaluate" || !strings.HasPrefix(args[0], "-")) {
+		if len(args) > 1 && args[len(args)-1] == "--force" && !strings.HasPrefix(args[0], "-") {
 			switchOptions.RestartDaemon = true
 			args = args[:len(args)-1]
 		}
-		if len(args) == 0 || (args[0] != "--policy" && len(args) != 1) {
+		if len(args) != 1 {
 			return errors.New("usage: zai switch codex <profile> | --preview | --evaluate | --next | --history | --policy | --preset | --route")
 		}
 	default:
@@ -137,17 +114,6 @@ func (c codexCommands) accountCommand(ctx context.Context, command string, args 
 		return showUsage(ctx, m, name, out, jsonOutput)
 	case "whoami":
 		return showIdentity(ctx, m, name, out, jsonOutput)
-	case "switch":
-		switch name {
-		case "--policy":
-			return switchPolicy(ctx, m, args[1:], out, jsonOutput, false)
-		case "--history":
-			return switchHistory(ctx, m, out, jsonOutput)
-		case "--preview":
-			return switchPreview(ctx, m, out, jsonOutput)
-		case "--evaluate":
-			return switchEvaluate(ctx, m, switchOptions, out, jsonOutput)
-		}
 	}
 	account, err := m.SwitchProfile(ctx, name, switchOptions)
 	if err != nil {

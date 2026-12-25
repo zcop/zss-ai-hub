@@ -11,12 +11,12 @@ import (
 	"time"
 
 	"zss.local/zai/internal/manager"
-	"zss.local/zai/internal/manager/provider"
 )
 
-func switchNextCommand(ctx context.Context, c providerCommands, families provider.Families, args []string, out io.Writer, asJSON bool) error {
+func (c quotaCommands) switchNextCommand(ctx context.Context, args []string, out io.Writer, asJSON bool) error {
+	families := c.adapter.Families()
 	usage := errors.New("usage: zai switch codex --next [@id] [--family codex|review] [--force] [--json]")
-	_, agy := c.(agyCommands)
+	agy := c.name() == "agy"
 	if agy {
 		usage = errors.New("unsupported Antigravity options, use zai switch agy --next [@id] [--family gemini|other] [--json]")
 	}
@@ -43,15 +43,17 @@ func switchNextCommand(ctx context.Context, c providerCommands, families provide
 			return usage
 		}
 	}
-	if family == "" {
-		family = families.Primary
-	}
 	m, err := c.openManager()
 	if err != nil {
 		return err
 	}
 	defer m.Close()
-	account, err := m.SwitchStandbyForFamily(ctx, family, expectedID, options)
+	var account manager.Profile
+	if family == "" {
+		account, err = m.SwitchStandby(ctx, expectedID, options)
+	} else {
+		account, err = m.SwitchStandbyForFamily(ctx, family, expectedID, options)
+	}
 	if err != nil {
 		return err
 	}
@@ -66,8 +68,10 @@ func switchNextCommand(ctx context.Context, c providerCommands, families provide
 	return err
 }
 
-func switchPolicy(ctx context.Context, m *manager.Manager, args []string, out io.Writer, jsonOutput, agy bool) error {
+func (c quotaCommands) switchPolicy(ctx context.Context, args []string, out io.Writer, jsonOutput bool) error {
 	usage := errors.New("invalid switch policy options, run zai --help for supported values")
+	agy := c.name() == "agy"
+	alternate := "--" + c.adapter.Families().Alternate + "-threshold"
 	var options manager.PolicyOptions
 	seen := make(map[string]bool)
 	for len(args) != 0 {
@@ -79,19 +83,12 @@ func switchPolicy(ctx context.Context, m *manager.Manager, args []string, out io
 		if value == "" || seen[key] {
 			return usage
 		}
-		if agy {
-			switch key {
-			case "--mode", "--strategy", "--threshold", "--quota", "--failures", "--invalid-auth", "--other-threshold":
-			default:
-				return usage
-			}
-		}
 		seen[key] = true
-		if key == "--other-threshold" {
-			if !agy {
+		switch key {
+		case "--proxy-failover", "--proxy-fallback", "--daemon-policy":
+			if c.adapter.ID() != "codex" {
 				return usage
 			}
-			key = "--review-threshold"
 		}
 		switch key {
 		case "--mode":
@@ -106,7 +103,7 @@ func switchPolicy(ctx context.Context, m *manager.Manager, args []string, out io
 			options.ProxyFallback = value
 		case "--daemon-policy":
 			options.DaemonPolicy = value
-		case "--threshold", "--review-threshold", "--pool-threshold":
+		case "--threshold", alternate, "--pool-threshold":
 			n, err := strconv.ParseFloat(value, 64)
 			if err != nil {
 				return usage
@@ -114,7 +111,7 @@ func switchPolicy(ctx context.Context, m *manager.Manager, args []string, out io
 			switch key {
 			case "--threshold":
 				options.Threshold = &n
-			case "--review-threshold":
+			case alternate:
 				options.AlternateThreshold = &n
 			case "--pool-threshold":
 				options.PoolThreshold = &n
@@ -152,8 +149,12 @@ func switchPolicy(ctx context.Context, m *manager.Manager, args []string, out io
 			return usage
 		}
 	}
+	m, err := c.openManager()
+	if err != nil {
+		return err
+	}
+	defer m.Close()
 	var p manager.SwitchPolicy
-	var err error
 	if len(seen) == 0 {
 		p, err = m.Policy()
 	} else {
@@ -168,10 +169,39 @@ func switchPolicy(ctx context.Context, m *manager.Manager, args []string, out io
 		}{p})
 	}
 	if agy {
-		_, err := fmt.Fprintf(out, "AGY mode %s\tStrategy %s (%s)\tQuota switching %s\nGemini %g%%\tClaude/GPT %g%% (5h and weekly)\nFailure threshold %d\tInvalid auth %t\n", p.Mode, p.Strategy, strategyDescription(p.Strategy), quotaState(p), p.Threshold, p.AlternateThreshold, p.FailureThreshold, p.InvalidAuth)
-		return err
+		return writeAGYPolicy(out, p)
 	}
 	return writePolicy(out, p)
+}
+
+func writeAGYPolicy(out io.Writer, p manager.SwitchPolicy) error {
+	_, err := fmt.Fprintf(out, "AGY mode %s\tStrategy %s (%s)\tQuota switching %s\n"+
+		"Gemini %g%%\tClaude/GPT %g%%\tFamily fallback %s\nFailure threshold %d (0 disables)\tSwitch on login or verification errors %t\n",
+		p.Mode, p.Strategy, strategyDescription(p.Strategy), quotaState(p),
+		p.Threshold, p.AlternateThreshold, p.FamilyFallback, p.FailureThreshold, p.InvalidAuth)
+	if err != nil {
+		return err
+	}
+	if err := writePoolPolicy(out, p); err != nil {
+		return err
+	}
+	rule := "Use the selected family's threshold for 5h and weekly quota."
+	switch {
+	case p.Pools == "":
+		if p.Threshold == 0 || p.AlternateThreshold == 0 {
+			rule += " A 0% threshold requires a confirmed quota rejection."
+		}
+	case p.PoolThreshold == 0:
+		rule = "At 0%, only a confirmed quota rejection triggers quota failover."
+	case !strings.Contains(p.Pools, ","):
+		rule = "Only the selected pool's 5h or weekly balance triggers a threshold switch."
+	case p.Match == "all":
+		rule = "Switch when every selected pool is low."
+	default:
+		rule = "Switch when any selected pool is low. The standby needs all selected pools ready."
+	}
+	_, err = fmt.Fprintln(out, rule)
+	return err
 }
 
 func writePolicy(out io.Writer, p manager.SwitchPolicy) error {
@@ -182,9 +212,17 @@ func writePolicy(out io.Writer, p manager.SwitchPolicy) error {
 	if err == nil {
 		_, err = fmt.Fprintf(out, "Failure threshold %d (0 disables)\tInvalid auth %t\tProxy failover %s\tProxy fallback %s\n", p.FailureThreshold, p.InvalidAuth, p.ProxyFailover, p.ProxyFallback)
 	}
-	if err == nil && p.Pools != "" {
-		_, err = fmt.Fprintf(out, "Pools %s\tMatch %s\tThreshold %g%%\tMax age %ds\n", p.Pools, p.Match, p.PoolThreshold, p.MaxAgeSeconds)
+	if err != nil {
+		return err
 	}
+	return writePoolPolicy(out, p)
+}
+
+func writePoolPolicy(out io.Writer, p manager.SwitchPolicy) error {
+	if p.Pools == "" {
+		return nil
+	}
+	_, err := fmt.Fprintf(out, "Pools %s\tMatch %s\tThreshold %g%%\tMax age %ds\n", p.Pools, p.Match, p.PoolThreshold, p.MaxAgeSeconds)
 	return err
 }
 
@@ -208,18 +246,18 @@ func quotaState(p manager.SwitchPolicy) string {
 	return "enabled"
 }
 
-func switchHistory(ctx context.Context, m *manager.Manager, out io.Writer, jsonOutput bool) error {
-	return writeSwitchHistory(ctx, m, 50, out, jsonOutput)
-}
-
-func (c codexCommands) limitedSwitchHistory(ctx context.Context, args []string, out io.Writer, asJSON bool) error {
-	usage := errors.New("usage: zai switch codex --history [--limit 1..1000] [--json]")
-	if len(args) != 2 || args[0] != "--limit" {
-		return usage
-	}
-	limit, err := strconv.Atoi(args[1])
-	if err != nil || limit < 1 || limit > 1000 {
-		return usage
+func (c quotaCommands) switchHistory(ctx context.Context, args []string, out io.Writer, asJSON bool) error {
+	limit := 50
+	if len(args) != 0 {
+		usage := fmt.Errorf("usage: zai switch %s --history [--limit 1..1000] [--json]", c.name())
+		if len(args) != 2 || args[0] != "--limit" {
+			return usage
+		}
+		n, err := strconv.Atoi(args[1])
+		if err != nil || n < 1 || n > 1000 {
+			return usage
+		}
+		limit = n
 	}
 	m, err := c.openManager()
 	if err != nil {
@@ -248,7 +286,7 @@ func writeSwitchHistory(ctx context.Context, m *manager.Manager, limit int, out 
 	return nil
 }
 
-func switchPreview(ctx context.Context, m *manager.Manager, out io.Writer, jsonOutput bool) error {
+func switchPreview(ctx context.Context, m *manager.Manager, name string, out io.Writer, jsonOutput bool) error {
 	p, err := m.PreviewSwitch(ctx)
 	if err != nil {
 		return err
@@ -258,25 +296,44 @@ func switchPreview(ctx context.Context, m *manager.Manager, out io.Writer, jsonO
 			Preview manager.SwitchPreview `json:"preview"`
 		}{p})
 	}
+	if name == "agy" {
+		_, err = fmt.Fprintf(out, "AGY active %s\tFamily %s\tNext %s\n%s\n",
+			displayName(p.Active), displayName(p.Family), displayName(p.Candidate), switchExplanation(p.Reason, name))
+		return err
+	}
 	_, err = fmt.Fprintf(out, "Cached selection\tActive %s\tNext %s\n%s\n",
-		displayName(p.Active), displayName(p.Candidate), switchExplanation(p.Reason))
+		displayName(p.Active), displayName(p.Candidate), switchExplanation(p.Reason, name))
 	return err
 }
 
-func switchExplanation(reason string) string {
+func switchExplanation(reason, name string) string {
+	if name == "agy" {
+		switch reason {
+		case "no_quota_trigger":
+			return "No automatic switch condition is met."
+		case "family_unselected":
+			return "The reported family is outside the selected quota pools."
+		case "auth_required":
+			return "Auto mode would switch because the active profile needs re-login."
+		case "verification_required":
+			return "Auto mode would switch because Google requires account verification."
+		}
+	}
 	return map[string]string{
-		"no_default":          "Activate a profile with zai switch codex <profile>.",
-		"manual_mode":         "Manual mode keeps the current Codex login.",
+		"no_default":          "Activate a profile with zai switch " + name + " <profile>.",
+		"manual_mode":         "Manual mode keeps the current profile.",
 		"observation_changed": "Profile evidence changed. Check usage again.",
 		"switch_blocked":      "The working login could not be switched safely.",
 		"daemon_busy":         "Finish active Codex turns before switching.",
 		"daemon_must_stop":    "Stop the Codex daemon or change the daemon policy before switching.",
-		"activation_required": "Use zai switch codex <profile> once before automatic switching.",
+		"activation_required": "Activate a profile once before automatic switching.",
+		"worker_busy":         "Wait for active worker turns to finish before switching.",
 		"check_running":       "A check is in progress.",
 		"quota_paused":        "Quota switching is paused. Configured health triggers still apply.",
 		"no_quota_trigger":    "No current evidence of low quota.",
-		"no_standby":          "No eligible standby. Run zai usage codex.",
+		"no_standby":          "No eligible standby. Run zai usage " + name + ".",
 		"quota":               "Auto mode would switch due to low quota.",
+		"worker_quota":        "AGY rejected a request and a fresh check confirmed an empty quota.",
 		"pool_quota":          "Auto mode would switch due to a named quota pool.",
 		"auth_required":       "Auto mode would switch due to a sign-in failure.",
 		"refresh_failures":    "Auto mode would switch because the failure threshold was reached.",

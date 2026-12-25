@@ -116,6 +116,9 @@ func (h Handler) Run(ctx context.Context, line string) string {
 		return quotaText(active)
 	default:
 		mode := snapshot.Preview.Policy.Mode + " switching"
+		if snapshot.Preview.Family != "" {
+			mode += " · quota family " + snapshot.Preview.Family
+		}
 		if snapshot.Preview.Policy.QuotaPaused {
 			mode += " · quota paused"
 		}

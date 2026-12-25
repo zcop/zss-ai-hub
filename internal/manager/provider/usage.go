@@ -109,6 +109,9 @@ type Families struct {
 	Primary                string
 	Alternate              string
 	DeferOnWeeklyDepletion bool
+	// Use the adapter's combined family balance for named pool rules.
+	// This requires the same windows as direct family selection.
+	CombinedPoolLimits bool
 }
 
 // QuotaFamilies interprets explicit routes. Other named pools can still

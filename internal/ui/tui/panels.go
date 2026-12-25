@@ -188,6 +188,7 @@ func (d *dashboard) previewLines() []string {
 		"quota_paused":        "No error rule triggered. Use F4 then B to resume quota rules.",
 		"no_standby":          "No eligible standby.",
 		"quota":               "Auto mode would switch after a check because quota is low.",
+		"worker_quota":        "AGY rejected a request and a fresh check confirmed an empty quota.",
 		"pool_quota":          "Auto mode would switch because a quota pool rule was met.",
 		"auth_required":       "Auto mode would switch because sign-in is required.",
 		"refresh_failures":    "The threshold for consecutive failed checks has been reached.",
@@ -216,10 +217,24 @@ func (d *dashboard) previewLines() []string {
 		destination = "Check relay status before switching."
 	}
 	if selected.Provider == agyID {
+		family, threshold := d.agyFamily(), p.Policy.Threshold
+		if family == "other" {
+			threshold = p.Policy.AlternateThreshold
+		}
+		why["activation_required"] = "Activate an AGY profile with Enter first."
+		why["quota"] = "The selected family is on hold or low on quota."
+		why["auth_required"] = "Auto mode would switch because the active profile needs re-login."
+		why["verification_required"] = "Auto mode would switch because Google requires account verification."
 		destination = "AGY workers use the new profile on their next turn."
-		rule = fmt.Sprintf("Gemini threshold %g%% (5h and weekly)", p.Policy.Threshold)
-		if p.Policy.QuotaPaused {
-			rule = "AGY quota rules paused."
+		rule = fmt.Sprintf("Selected family %s threshold %g%% (5h or weekly)", agyFamilyLabel(family), threshold)
+		switch {
+		case p.Policy.QuotaPaused:
+			rule = fmt.Sprintf("Quota rules paused. R uses %s at %g%%.", agyFamilyLabel(family), threshold)
+		case p.Policy.Pools != "":
+			rule = fmt.Sprintf("Family %s. Pools %s at %g%% (5h and weekly), maximum age %ds. %s",
+				agyFamilyLabel(family), agyPoolLabels(p.Policy), p.Policy.PoolThreshold, p.Policy.MaxAgeSeconds, agyPoolTrigger(p.Policy))
+		case threshold == 0:
+			rule = agyFamilyLabel(family) + " threshold " + agyZeroRule
 		}
 	}
 	return []string{

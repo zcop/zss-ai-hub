@@ -13,17 +13,17 @@ import (
 	"zss.local/zai/internal/manager"
 )
 
-func (c codexCommands) recordUsage(ctx context.Context, args []string, out io.Writer, asJSON bool) error {
-	const usage = "usage: zai usage codex <profile|@id> --record --short-status known|unknown, --short-remaining <percent>, --short-reset <RFC3339|none>, or equivalent --weekly-* options"
-	if len(args) < 4 || len(args)%2 != 0 {
-		return errors.New(usage)
+func (c quotaCommands) recordUsage(ctx context.Context, args []string, out io.Writer, asJSON bool) error {
+	usage := fmt.Errorf("usage: zai usage %s <profile|@id> --record --short-status known|unknown, --short-remaining <percent>, --short-reset <RFC3339|none>, or equivalent --weekly-* options", c.name())
+	if len(args) < 4 || len(args)%2 != 0 || args[0] == "" || strings.HasPrefix(args[0], "-") {
+		return usage
 	}
 	short, weekly := manager.ExternalWindowUpdate{}, manager.ExternalWindowUpdate{}
 	seen := make(map[string]bool, 6)
 	for i := 2; i < len(args); i += 2 {
 		key, value := args[i], args[i+1]
 		if value == "" || seen[key] {
-			return errors.New(usage)
+			return usage
 		}
 		seen[key] = true
 		field, ok := strings.CutPrefix(key, "--short-")
@@ -33,7 +33,7 @@ func (c codexCommands) recordUsage(ctx context.Context, args []string, out io.Wr
 			update = &weekly
 		}
 		if !ok {
-			return errors.New(usage)
+			return usage
 		}
 		switch field {
 		case "status":
@@ -58,7 +58,7 @@ func (c codexCommands) recordUsage(ctx context.Context, args []string, out io.Wr
 			}
 			update.ResetAt = &reset
 		default:
-			return errors.New(usage)
+			return usage
 		}
 	}
 	m, err := c.openManager()

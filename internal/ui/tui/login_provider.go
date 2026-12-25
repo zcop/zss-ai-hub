@@ -34,11 +34,16 @@ func (r *loginDialog) choose(key byte) {
 		r.provider = "codex"
 		if r.choice == 1 {
 			r.provider = agyID
+		} else if r.importOnly {
+			r.name = "work"
 		}
 		r.step = addName
 	} else {
 		r.shared = r.choice == 1
 		r.step = addChoice
+		if r.importOnly {
+			r.method = 'I'
+		}
 	}
 	r.choice = 0
 }
@@ -55,6 +60,14 @@ func (d *dashboard) runAGYLogin(ctx context.Context, m *manager.Manager, t manag
 		defer agy.Close()
 	}
 	if r.step == addChoice {
+		if r.importOnly {
+			p, err := agy.ImportHome(ctx, r.name, r.path)
+			if err != nil {
+				return "AGY import failed. Check the .gemini login and existing profiles."
+			}
+			d.focusID = p.ID
+			return "Imported AGY / " + middle(p.Name, 24) + ". Enter activates it."
+		}
 		p, err := agy.LoginProfile(ctx, r.name, r.method == 'P', t)
 		if errors.Is(err, antigravity.ErrMissingCLI) {
 			return "Install the Antigravity CLI (agy) first."

@@ -88,11 +88,31 @@ func checkAdvice(p manager.Profile, now time.Time) string {
 		return "Restore the original login."
 	case p.Status != "saved":
 		return "Check storage with zai doctor."
+	case p.Provider == agyID && p.Health == "verification_required":
+		return "Verify your Google account."
+	case p.Provider == agyID && p.Health == "auth_required":
+		return "Re-login required. Shift+J."
+	case p.Provider == agyID && p.Health == "local_error":
+		return "Check AGY install and PATH."
 	case p.Live != nil && p.Live.RetryAt != nil && p.Live.RetryAt.After(now):
 		return "Provider retry in " + due(p.Live.RetryAt, now)
 	}
 	if p.NeedsWeeklyStart(now) {
 		return "Weekly timer not started. F3 > Start weekly windows."
+	}
+	if p.Provider == agyID {
+		switch p.Health {
+		case "forbidden":
+			return "Check Google account access."
+		case "model_error":
+			return "Check the selected AGY model."
+		case "request_error":
+			return "Review the rejected request."
+		case "timeout":
+			return "Request timed out. U to check."
+		case "capacity":
+			return "Model at capacity. Retry later."
+		}
 	}
 	switch p.Health {
 	case "auth_required", "refresh_failed":
@@ -116,6 +136,9 @@ func checkAdvice(p manager.Profile, now time.Time) string {
 	case "depleted", "cooldown", "rate_limited":
 		switch ui.HealthLabel(p, now) {
 		case "depleted":
+			if p.Provider == agyID {
+				return "Wait for weekly quota reset."
+			}
 			return "Weekly quota empty. Wait/refill"
 		case "cooldown":
 			return "5h quota empty. Wait for reset."
@@ -150,15 +173,15 @@ func (d *dashboard) detailLines(p manager.Profile, now time.Time, page, width in
 		lines = []string{
 			detailRow("Provider", "Google Antigravity"),
 			detailRow("Local check", utcStamp(&p.CheckedAt)),
-			detailRow("Quota", "Press U to check"),
-			detailRow("Sign in", "Shift+J to renew this login"),
+			d.checkSchedule(p, now),
+			detailRow("Advice", checkAdvice(p, now)),
 		}
 	case page == 1:
 		lines = []string{
 			detailRow(quotaSummary(p, now)),
 			detailRow("5h reset", utcStamp(short.ResetAt)),
 			detailRow("Weekly reset", utcStamp(week.ResetAt)),
-			quotaMetadata(p.Quota),
+			quotaMetadata(p),
 		}
 	case page == 2:
 		method := map[string]string{"chatgpt": "ChatGPT", "apikey": "API key", "google_oauth": "Google"}[p.AuthMode]
@@ -247,9 +270,13 @@ func (d *dashboard) checkLines(p manager.Profile, now time.Time, width int) []st
 	families := []string{"codex", "review"}
 	if p.Provider == agyID {
 		families = []string{"gemini", "other"}
+		add("Quota family", agyFamilyLabel(p.PrimaryFamily()))
 	}
 	for _, family := range families {
 		if until := p.FamilyHolds[family]; until.After(now) {
+			if p.Provider == agyID {
+				family = agyFamilyLabel(family)
+			}
 			add(family+" hold ends", utcStamp(&until))
 		}
 	}
@@ -266,7 +293,11 @@ func quotaIdentifier(value string) string {
 	return value
 }
 
-func quotaMetadata(q *manager.Quota) string {
+func quotaMetadata(p manager.Profile) string {
+	if p.Provider == agyID {
+		return detailRow("Quota family", agyFamilyLabel(p.PrimaryFamily()))
+	}
+	q := p.Quota
 	if q == nil {
 		return ""
 	}
@@ -283,7 +314,7 @@ func poolLines(p manager.Profile, now time.Time, width int) []string {
 	if q == nil {
 		return append(lines, detailRow("Advice", checkAdvice(p, now)))
 	}
-	lines = append(lines, quotaMetadata(q))
+	lines = append(lines, quotaMetadata(p))
 	if len(q.Windows) == 0 {
 		return append(lines, "No quota windows reported.")
 	}
@@ -291,8 +322,12 @@ func poolLines(p manager.Profile, now time.Time, width int) []string {
 	labelWidth := 0
 	for i, w := range q.Windows {
 		label := quotaIdentifier(w.Pool) + " / " + quotaIdentifier(w.Window)
-		if p.Provider == agyID && w.PoolLabel != "" {
-			label = clean(w.PoolLabel) + " / " + clean(w.Window)
+		if p.Provider == agyID {
+			pool := agyFamilyLabel(w.Pool)
+			if w.PoolLabel != "" {
+				pool = clean(w.PoolLabel)
+			}
+			label = pool + " / " + clean(w.Window)
 		}
 		if duration := ui.WindowDuration(w.DurationSeconds); duration != "" {
 			label += " (" + duration + ")"

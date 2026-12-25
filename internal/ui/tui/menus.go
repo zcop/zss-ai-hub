@@ -33,9 +33,9 @@ var menus = map[byte][]item{
 	keyF2: {
 		{'N', "Sign in to an account", "Choose OpenAI Codex or Google Antigravity."},
 		{'J', "Re-login", "Renew credentials for the selected profile."},
-		{'I', "Import the live profile", "Save the current Codex login as a managed profile."},
+		{'I', "Import an existing login", "Use the current Codex login or a saved AGY .gemini folder."},
 		{'L', "Rename selected profile...", "Give this profile a readable local name."},
-		{'A', "Activate selected account", "Activate this login for the shared home or relay."},
+		{'A', "Activate selected account", "Make this profile active for its provider."},
 		{'R', "Switch to [Next]", "Activate the next eligible standby."},
 		{'P', "Set priority", "Prefer this profile when eligible for a switch."},
 		{'E', "Enable or disable account", "Include or exclude this profile from rotation."},
@@ -46,8 +46,8 @@ var menus = map[byte][]item{
 	keyF3: {
 		{'V', "View cached quota pools", "View saved quotas, credits and reset times."},
 		{'U', "Refresh live usage", "Check this account. Auto mode may switch profiles."},
-		{keyRefill, "Use reset credit", "List reset credits for the selected profile."},
-		{startWeekly, "Start weekly windows", "Ping full 5h and weekly balances without a weekly reset."},
+		{keyRefill, "Use reset credit", "List reset credits for the selected Codex profile."},
+		{startWeekly, "Start weekly windows", "Ping full Codex profiles without a weekly reset."},
 		{'?', "Preview next switch", "Preview failover using saved quota readings."},
 		{'#', "Available models", "List models for this profile using the provider CLI."},
 	},
@@ -102,6 +102,24 @@ var menus = map[byte][]item{
 
 var menuTabs = [...]byte{keyF2, keyF3, keyF5}
 
+// Keep hit testing, paging and shortcuts on the same provider-specific rows.
+func (d *dashboard) menuItems() []item {
+	kind := d.panel.kind
+	menu := menus[kind]
+	if d.panel.provider != agyID || kind != keyF3 && kind != keyF4 && kind != menuManager {
+		return menu
+	}
+	visible := make([]item, 0, len(menu))
+	for _, entry := range menu {
+		switch entry.key {
+		case keyRefill, startWeekly, '1', 'O', 'Z', '6':
+			continue
+		}
+		visible = append(visible, entry)
+	}
+	return visible
+}
+
 func menuTab(kind byte) byte {
 	for _, entry := range menus[keyF5] {
 		if kind == entry.key {
@@ -127,7 +145,7 @@ func (d *dashboard) menu(key byte) {
 	d.panel = panel{kind: key}
 	if len(menus[key]) > 0 {
 		p, _ := d.selected()
-		d.panel.id = p.ID
+		d.panel.id, d.panel.provider = p.ID, p.Provider
 		d.panel.nextID = d.selectedNextID()
 		if key == keyF2 {
 			// A background refresh must never reverse the displayed action.
@@ -158,10 +176,10 @@ func (d *dashboard) menuRange(menu []item) (int, int) {
 
 func (d *dashboard) menuKey(key byte) (byte, bool) {
 	v := &d.panel
-	menu := menus[v.kind]
+	menu := d.menuItems()
 	first, end := d.menuRange(menu)
 	section := v.kind != keyF5 && menuTab(v.kind) == keyF5
-	if v.kind == keyF3 && key == 'P' {
+	if v.kind == keyF3 && v.provider != agyID && key == 'P' {
 		key = startWeekly
 	}
 	if key == startWeekly {

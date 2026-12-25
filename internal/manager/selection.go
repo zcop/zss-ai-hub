@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"zss.local/zai/internal/manager/provider"
 )
 
 var ErrCandidateChanged = errors.New("the next profile changed, review the current selection and retry")
@@ -24,14 +26,22 @@ func (m *Manager) SwitchExpected(ctx context.Context, expectedID string) (Profil
 
 // SwitchStandby optionally requires the displayed candidate to still win.
 func (m *Manager) SwitchStandby(ctx context.Context, expectedID string, options SwitchOptions) (Profile, error) {
-	return m.SwitchStandbyForFamily(ctx, quotaFamilies(m.provider).Primary, expectedID, options)
+	return m.switchStandby(ctx, "", expectedID, options)
 }
 
 // SwitchStandbyForFamily explicitly selects a replacement using the requested
 // quota family, regardless of the automatic switch mode.
 func (m *Manager) SwitchStandbyForFamily(ctx context.Context, family, expectedID string, options SwitchOptions) (Profile, error) {
+	if family == "" {
+		return Profile{}, errors.New("specify a quota family")
+	}
+	return m.switchStandby(ctx, family, expectedID, options)
+}
+
+func (m *Manager) switchStandby(ctx context.Context, family, expectedID string, options SwitchOptions) (Profile, error) {
 	var route *familyRoute
-	if family != quotaFamilies(m.provider).Primary {
+	_, worker := m.provider.(provider.Worker)
+	if family != "" && (worker || family != quotaFamilies(m.provider).Primary) {
 		adapter, err := m.familyAdapter(family)
 		if err != nil {
 			return Profile{}, err
@@ -96,6 +106,11 @@ func (m *Manager) switchReason(r record, policy SwitchPolicy, now time.Time, rel
 		r.Enabled && !r.cooling(now) && r.relayLoginValid(m.provider, now) {
 		return "quota"
 	}
+	if r.poolFamilies != nil && !policy.QuotaPaused && !r.workerAccessDenied() {
+		if reason := r.workerQuotaReason(policy, now); reason != "" {
+			return reason
+		}
+	}
 	// A failed observation is retained until the next check succeeds. Its
 	// deadline still limits how long that failure can authorize a switch,
 	// including when a different profile has just been refreshed. A
@@ -104,7 +119,13 @@ func (m *Manager) switchReason(r record, policy SwitchPolicy, now time.Time, rel
 		!r.Live.NextCheckAt.After(now) && !r.hasCurrentWeeklyDepletion(now)) {
 		return ""
 	}
-	switch r.health(now) {
+	health := r.health(now)
+	// Only the worker policy above may turn a native balance into a
+	// quota switch, including a selected family displayed as depleted.
+	if r.poolFamilies != nil && (health == "ready" || health == "depleted") {
+		return ""
+	}
+	switch health {
 	case "depleted":
 		if !policy.QuotaPaused {
 			return "quota"
@@ -114,7 +135,7 @@ func (m *Manager) switchReason(r record, policy SwitchPolicy, now time.Time, rel
 			return ""
 		}
 		if policy.Pools != "" {
-			if policy.pools(r.Quota, now).blocked {
+			if r.evaluatePools(policy, now).blocked {
 				return "pool_quota"
 			}
 		} else if r.lowBalance(policy) {
@@ -123,6 +144,10 @@ func (m *Manager) switchReason(r record, policy SwitchPolicy, now time.Time, rel
 	case "auth_required", "refresh_failed":
 		if policy.InvalidAuth {
 			return "auth_required"
+		}
+	case "verification_required":
+		if policy.InvalidAuth {
+			return "verification_required"
 		}
 	case "local_error":
 		// Do not replace an invalid, unrecognized or unreadable file.
@@ -140,9 +165,19 @@ func (m *Manager) switchReason(r record, policy SwitchPolicy, now time.Time, rel
 	return ""
 }
 
+func (r record) familyThreshold(policy SwitchPolicy) float64 {
+	if r.poolFamilies != nil && !policy.QuotaPaused && policy.includesPool(r.PrimaryFamily()) {
+		return policy.PoolThreshold
+	}
+	if r.workerAlternate {
+		return policy.AlternateThreshold
+	}
+	return policy.Threshold
+}
+
 func (r record) lowBalance(policy SwitchPolicy) bool {
 	value := r.Quota.Selection.Remaining
-	return value != nil && *value <= policy.Threshold
+	return value != nil && *value <= r.familyThreshold(policy)
 }
 
 func (m *Manager) chooseStandby(ctx context.Context, tx *sql.Tx, current string, policy SwitchPolicy, expectedID string, requireProxy bool) (record, error) {
@@ -158,7 +193,7 @@ func (m *Manager) chooseStandbyFrom(ctx context.Context, tx *sql.Tx, candidates 
 		if !r.eligibleForSelection(policy, now) {
 			return SelectionQuota{}, false
 		}
-		return r.Quota.Selection, true
+		return r.standbyBalance(policy), true
 	})
 }
 
@@ -219,7 +254,12 @@ func (r record) eligibleForSelection(policy SwitchPolicy, now time.Time) bool {
 		return false
 	}
 	if !policy.QuotaPaused && policy.Pools != "" {
-		return policy.pools(r.Quota, now).usable
+		// Like an explicit family route, a worker standby must be able
+		// to serve the requested model even if a different pool is full.
+		if r.poolFamilies != nil && r.lowBalance(policy) {
+			return false
+		}
+		return r.evaluatePools(policy, now).usable
 	}
 	return !r.lowBalance(policy)
 }
@@ -231,7 +271,7 @@ func bestStandby(records []record, current string, policy SwitchPolicy, now time
 		if !r.eligibleStandby(current, policy, now) {
 			return SelectionQuota{}, false
 		}
-		return r.Quota.Selection, true
+		return r.standbyBalance(policy), true
 	})
 }
 

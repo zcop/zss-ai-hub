@@ -77,8 +77,11 @@ function monitorInterval(p) {
   const minutes = Math.floor(seconds / 60);
   return minutes + " min" + (seconds % 60 ? " " + (seconds % 60) + " sec" : "");
 }
+const agyLoginIssue = (p) =>
+  p.provider === "antigravity" && ["auth_required", "verification_required"].includes(p.health);
 function healthLabel(p) {
   if (!p.enabled) return "Disabled";
+  if (agyLoginIssue(p)) return title(p.label);
   if (p.cooldown_until && !["cooldown", "depleted"].includes(p.label))
     return p.label.startsWith("HTTP ") || p.live?.http_status === 429
       ? "On hold · " + title(p.label)
@@ -95,13 +98,27 @@ const isError = (p) =>
       )));
 function advice(p) {
   if (!p.enabled) return "Enable this profile to include it in usage checks and switching.";
-  if (p.cooldown_until) return "On hold until " + date(p.cooldown_until) + ".";
+  if (p.provider === "antigravity" && p.status === "saved") {
+    switch (p.health) {
+      case "verification_required": return "Verify your Google account, then refresh usage.";
+      case "local_error": return "Check that the AGY CLI is installed and available on PATH.";
+      case "network_error": return "Check your network connection, then retry.";
+      case "rate_limited": return "Requests are rate limited. Try again later.";
+      case "unavailable": return "The AGY service is unavailable. Try again later.";
+      case "forbidden": return "Check that your Google account has access to AGY.";
+      case "model_error": return "Check the selected AGY model.";
+      case "request_error": return "Review the rejected request before trying again.";
+      case "timeout": return "The request timed out. Check the connection and try again.";
+      case "capacity": return "The model is at capacity. Try again later.";
+    }
+  }
+  if (p.cooldown_until && !agyLoginIssue(p)) return "On hold until " + date(p.cooldown_until) + ".";
   if (p.health === "route_error")
     return "Codex could not verify this workspace for the relay. Check the saved login and Codex version.";
   if (p.health === "unsupported") return "Live quota checks are unavailable for this login.";
   if (["auth_required", "refresh_failed"].includes(p.health))
     return (
-      "Re-login required. Run zai relogin " + (isAGY() ? "agy " : "codex ") + p.name + "."
+      "Re-login required. Run zai relogin " + (p.provider === "antigravity" ? "agy " : "codex ") + p.name + "."
     );
   if (p.label === "depleted") return "Weekly quota is empty. Check again after the weekly reset.";
   if (p.live?.http_status === 429) {

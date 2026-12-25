@@ -56,18 +56,14 @@ func showUsage(ctx context.Context, m *manager.Manager, name string, out io.Writ
 	return checkUsage(ctx, m, name, out, jsonOutput, true)
 }
 
-func (c codexCommands) cachedUsage(ctx context.Context, args []string, out io.Writer, jsonOutput bool) error {
+func (c quotaCommands) cachedUsage(ctx context.Context, args []string, out io.Writer, jsonOutput bool) error {
 	var target string
 	if len(args) == 1 && args[0] != "" && !strings.HasPrefix(args[0], "-") {
 		target = args[0]
 	} else if len(args) != 0 {
-		return errors.New("usage: zai usage codex --cached [profile|@id] [--json]")
+		return fmt.Errorf("usage: zai usage %s --cached [profile|@id] [--json]", c.name())
 	}
-	root, err := managerRoot()
-	if err != nil {
-		return err
-	}
-	m, err := manager.PreviewCatalog(root, c.adapter)
+	m, err := c.preview()
 	if err != nil {
 		return err
 	}
@@ -271,6 +267,9 @@ func accountLabel(p manager.Profile) string {
 		"unavailable":         "upstream unavailable",
 		"invalid_response":    "invalid usage response",
 	}[p.Health]
+	if label := ui.AGYFailureLabel(p); label != "" {
+		reason = label
+	}
 	if reason == "" {
 		reason = "check failed"
 	}

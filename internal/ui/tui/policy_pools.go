@@ -17,8 +17,11 @@ type poolPicker struct {
 	cursor, longest int
 }
 
-func newPoolPicker(profiles []manager.Profile, saved, draft string) *poolPicker {
+func newPoolPicker(profiles []manager.Profile, saved, draft string, defaults ...string) *poolPicker {
 	p := &poolPicker{selected: make(map[string]bool)}
+	for _, name := range defaults {
+		p.selected[name] = false
+	}
 	for _, profile := range profiles {
 		if profile.Quota == nil {
 			continue
@@ -106,7 +109,7 @@ func (p *poolPicker) selection() string {
 
 type poolLayout struct {
 	span, first, page, step int
-	left, start             int
+	left, start, head       int
 }
 
 // Use the same geometry for drawing, keyboard paging and hit testing. Long
@@ -117,6 +120,8 @@ func (e *policyEditor) poolLayout(width, rows int) poolLayout {
 	head := 2
 	if e.advanced {
 		head = 1
+	} else if e.provider == agyID && (rows >= 9 || len(p.names) <= 2) {
+		head = 3
 	}
 	step := 1
 	if p.longest > span-10 {
@@ -125,7 +130,7 @@ func (e *policyEditor) poolLayout(width, rows int) poolLayout {
 	page := min(len(p.names), max(1, (rows-head-3)/step))
 	first := max(0, min(p.cursor-page/2, len(p.names)-page))
 	top := (rows - head - page*step - 3) / 2
-	return poolLayout{span, first, page, step, (width + 1 - span) / 2, top + head + 1}
+	return poolLayout{span, first, page, step, (width + 1 - span) / 2, top + head + 1, head}
 }
 
 func (d *dashboard) poolMouse(event mouseEvent) {
@@ -166,6 +171,9 @@ func (d *dashboard) poolView(width, rows int) string {
 		box, style, mark := "[ ] ", "", ""
 		if p.selected[name] {
 			box, style = "[x] ", "32"
+		}
+		if e.provider == agyID {
+			name = agyFamilyLabel(name)
 		}
 		if i == p.cursor {
 			style = "1;7"
@@ -216,6 +224,23 @@ func (e *policyEditor) poolHeading(l poolLayout) (string, []string, string) {
 	age := fmt.Sprintf("%ds", p.MaxAgeSeconds)
 	if p.MaxAgeSeconds%60 == 0 {
 		age = fmt.Sprintf("%dm", p.MaxAgeSeconds/60)
+	}
+	if e.provider == agyID {
+		title = "AGY pools / " + state + "   Tab families"
+		first := "No pools. Use the selected family's limits."
+		if p.Pools != "" {
+			first = fmt.Sprintf("%s  +/- 5h and weekly %g%%", source, threshold)
+		}
+		second := fmt.Sprintf("[/] max age %s  T seconds  %s", age, position)
+		lines := []string{line(first), line(second)}
+		if l.head == 3 {
+			trigger := "Select a pool to set a shared threshold."
+			if p.Pools != "" {
+				trigger = agyPoolTrigger(p)
+			}
+			lines = append(lines, line(trigger))
+		}
+		return title, lines, "Space toggle  A all  C clear  S save  Esc cancel"
 	}
 	// Keep both thresholds visible before adding explanatory text.
 	strategy := strategyLabel(p.Strategy)

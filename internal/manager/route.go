@@ -70,13 +70,16 @@ func (route familyRoute) eligible(r record, now time.Time) (SelectionQuota, bool
 	if route.family == families.Alternate {
 		threshold = route.policy.AlternateThreshold
 	}
+	if r.poolFamilies != nil && !route.policy.QuotaPaused && route.policy.includesPool(route.family) {
+		threshold = route.policy.PoolThreshold
+	}
 	// A replacement must still qualify as the active route on the next
 	// call, even when a different named pool has ample capacity.
 	if quota.Remaining != nil && *quota.Remaining <= threshold {
 		return quota, false
 	}
 	if !r.Active && !route.policy.QuotaPaused && route.policy.Pools != "" {
-		return quota, route.policy.pools(q, now).usable
+		return quota, r.evaluatePools(route.policy, now).usable
 	}
 	return quota, true
 }
@@ -203,7 +206,7 @@ func (m *Manager) ResolveRouteWithOptions(ctx context.Context, family, fallback 
 			result.BlockedReason = "manual_mode"
 		case policy.QuotaPaused:
 			result.BlockedReason = "quota_paused"
-		case current.ID == "" || current.storage == nil && !route.relay:
+		case !m.hasActivation(current, route.relay):
 			result.BlockedReason = "activation_required"
 		case current.busy(time.Now()):
 			result.BlockedReason = "check_running"
@@ -229,6 +232,23 @@ func (m *Manager) ResolveRouteWithOptions(ctx context.Context, family, fallback 
 		}
 	}
 	if target.Active {
+		if w, worker := m.provider.(provider.Worker); worker && apply && selected != target.PrimaryFamily() {
+			err := m.withVerifiedWorker(ctx, tx, w, target, func() error {
+				if _, ok := route.eligible(target, time.Now()); !ok {
+					return ErrCandidateChanged
+				}
+				if err := m.selectWorkerFamily(tx, &target, selected); err != nil {
+					return err
+				}
+				return tx.Commit()
+			})
+			if err != nil {
+				if errors.Is(err, provider.ErrWorkerBusy) {
+					result.BlockedReason = "worker_busy"
+				}
+				return result, err
+			}
+		}
 		result.Outcome = "active_ready"
 		if selected != family {
 			result.Outcome = "family_fallback"
@@ -239,6 +259,8 @@ func (m *Manager) ResolveRouteWithOptions(ctx context.Context, family, fallback 
 	err = m.activate(ctx, tx, &target, "route_"+selected, opts)
 	if err != nil && !errors.Is(err, ErrSwitchRestartFailed) {
 		switch {
+		case errors.Is(err, provider.ErrWorkerBusy):
+			result.BlockedReason = "worker_busy"
 		case errors.Is(err, ErrDaemonBusy):
 			result.BlockedReason = "daemon_busy"
 		case errors.Is(err, ErrDaemonMustStop):

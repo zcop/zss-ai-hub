@@ -1,9 +1,29 @@
 package antigravity
 
-import "zss.local/zai/internal/manager/provider"
+import (
+	"strings"
+
+	"zss.local/zai/internal/manager/provider"
+)
+
+// Only explicit native model IDs identify a quota family. Never substitute
+// a different model or guess what the CLI's default alias will select.
+func ModelFamily(model string) string {
+	prefix, suffix, ok := strings.Cut(strings.ToLower(model), "-")
+	if !ok || suffix == "" {
+		return ""
+	}
+	switch prefix {
+	case "gemini":
+		return "gemini"
+	case "claude", "gpt":
+		return "other"
+	}
+	return ""
+}
 
 func (Adapter) Families() provider.Families {
-	return provider.Families{Primary: "gemini", Alternate: "other"}
+	return provider.Families{Primary: "gemini", Alternate: "other", CombinedPoolLimits: true}
 }
 func (Adapter) SupportsFamilyAuth(mode string) bool { return mode == "google_oauth" }
 

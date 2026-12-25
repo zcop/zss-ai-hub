@@ -18,6 +18,9 @@ func quotaFamilies(adapter Provider) provider.Families {
 func (r *record) setFamilies(adapter Provider) {
 	families := quotaFamilies(adapter)
 	r.deferWeeklyChecks = families.DeferOnWeeklyDepletion
+	if families.CombinedPoolLimits {
+		r.poolFamilies, _ = adapter.(provider.QuotaFamilies)
+	}
 	if families.Primary != r.Provider {
 		r.QuotaFamily = families.Primary
 	}

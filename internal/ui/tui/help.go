@@ -12,6 +12,16 @@ type helpSection struct {
 	rows  []shortcut
 }
 
+// Keep help aligned with the selected provider's quota and switching menus.
+var agyShortcuts = map[string]shortcut{
+	"Ctrl+R":    {"#", "List available models"},
+	"F3 then P": {"F then Tab", "Edit named quota pools"},
+	"1":         {"F then F", "Set failed check limit"},
+	"O":         {"F then A", "Switch on login / verify"},
+	"Z":         {"F then G", "Cycle route fallback"},
+	"6":         {"F", "Edit family thresholds"},
+}
+
 // Wide terminals show adjacent sections side by side. At the minimum width
 // every key and its description still fit together on one line.
 var helpSections = []helpSection{
@@ -30,7 +40,7 @@ var helpSections = []helpSection{
 	{"Accounts  [F2]", []shortcut{
 		{"N", "Sign in by provider"},
 		{"Shift+J", "Re-login"},
-		{"I", "Import current login"},
+		{"I", "Import existing login"},
 		{"L", "Rename profile"},
 		{"Enter / A", "Activate profile"},
 		{"R", "Switch to [Next]"},
@@ -140,6 +150,7 @@ func helpRows(columns int) []helpRow {
 
 func (d *dashboard) helpLine(r helpRow, heading bool, columns, width int) string {
 	var line strings.Builder
+	selected, _ := d.selected()
 	for i := range columns {
 		if i > 0 {
 			line.WriteString(d.paint(helpDivider, "2;36"))
@@ -155,6 +166,11 @@ func (d *dashboard) helpLine(r helpRow, heading bool, columns, width int) string
 			line.WriteString(d.paint(fmt.Sprintf("%-*s", width, strings.ToUpper(section.title)), "1;36"))
 		default:
 			entry := section.rows[r.index]
+			if selected.Provider == agyID {
+				if replacement, ok := agyShortcuts[entry.key]; ok {
+					entry = replacement
+				}
+			}
 			line.WriteString(d.paint(fmt.Sprintf("%-*s", helpKeyWidth, entry.key), "1"))
 			line.WriteString(fmt.Sprintf("%-*s", width-helpKeyWidth, entry.action))
 		}

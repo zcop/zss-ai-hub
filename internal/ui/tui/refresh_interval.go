@@ -10,7 +10,11 @@ import (
 )
 
 func (d *dashboard) intervalView(p manager.Profile, width int, now time.Time) string {
-	lines := []string{d.paint("Z AI Hub / Codex / Usage check interval", "1;36")}
+	provider := "Codex"
+	if p.Provider == agyID {
+		provider = "AGY"
+	}
+	lines := []string{d.paint("Z AI Hub / "+provider+" / Usage check interval", "1;36")}
 	lines = append(lines, wrapped([]string{"Profile  " + p.Name}, width)...)
 	lines = append(lines, "Current  "+ui.CheckInterval(p.RefreshInterval())+"    Default  "+ui.CheckInterval(manager.DefaultRefreshInterval))
 	switch {
@@ -47,16 +51,16 @@ func (d *dashboard) intervalKey(key byte) operation {
 			v.action = '!'
 			return nil
 		}
-		id := v.id
+		id, provider := v.id, v.provider
 		d.panel = panel{}
 		d.busy, d.message = true, "Saving usage check interval"
-		return func(ctx context.Context, m *manager.Manager) string {
+		return d.profileAction(provider, func(ctx context.Context, m *manager.Manager) string {
 			p, err := m.SetRefreshIntervalByID(ctx, id, interval)
 			if err != nil {
 				return "Could not save the interval. Check the profile."
 			}
 			return "Check interval for " + middle(p.Name, 16) + "  " + ui.CheckInterval(p.RefreshInterval())
-		}
+		})
 	default:
 		if key >= ' ' && key <= '~' && len(v.text) < 30 {
 			v.text += string(key)

@@ -180,7 +180,11 @@ func (d *dashboard) loop(ctx context.Context, m *manager.Manager, in, out *os.Fi
 			if key == keyPaste {
 				span := keys.pastes[pasteIndex]
 				pasteIndex++
-				if paste.consume(data[:n], span, !suspended && d.acceptsProxyPaste(), d.proxyPaste) {
+				accept, receive := d.acceptsProxyPaste(), d.proxyPaste
+				if d.login != nil && d.login.step == addImportPath {
+					accept, receive = true, d.login.importPathPaste
+				}
+				if paste.consume(data[:n], span, !suspended && accept, receive) {
 					dirty = true
 				}
 				continue

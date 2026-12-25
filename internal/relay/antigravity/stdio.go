@@ -9,9 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"path/filepath"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"zss.local/zai/internal/manager"
@@ -24,36 +22,17 @@ type Selector interface {
 	commands.Catalog
 	SwitchReady(context.Context, string) (manager.Profile, error)
 	Root() string
-	WorkerTarget(context.Context) (manager.WorkerTarget, error)
+	PrepareWorkerTurn(context.Context, string) (string, error)
+	WorkerHistoryHome(context.Context) (string, error)
+	WorkerTargetForFamily(context.Context, string) (manager.WorkerTarget, error)
+	ReportWorkerQuota(context.Context, manager.WorkerTarget) error
+	ReportWorkerOutcome(context.Context, manager.WorkerTarget, string, int) error
+	ScheduleWorkerRecheck(context.Context, manager.WorkerTarget) error
 }
 
 func Serve(ctx context.Context, m Selector, workspace, model, conversation string, in io.Reader, out io.Writer) error {
-	s := worker.Session{Root: m.Root(), Select: func(ctx context.Context) (worker.Config, error) {
-		target, err := m.WorkerTarget(ctx)
-		// A scheduled check may be rotating this login. Wait before
-		// starting the turn. Never retry a prompt sent to a worker.
-		for errors.Is(err, manager.ErrProfileBusy) {
-			select {
-			case <-ctx.Done():
-				return worker.Config{}, ctx.Err()
-			case <-time.After(100 * time.Millisecond):
-			}
-			target, err = m.WorkerTarget(ctx)
-		}
-		if err != nil {
-			return worker.Config{}, err
-		}
-		home := filepath.Join(target.Home, ".gemini")
-		mapping, err := worker.ResolveHistory(home)
-		if err != nil {
-			return worker.Config{}, err
-		}
-		return worker.Config{
-			CredentialVersion: target.CredentialVersion, Profile: target.ID, Activation: target.Activation, Home: home, History: mapping,
-			Workspace: workspace, Model: model, Conversation: conversation,
-		}, nil
-	}}
-	defer s.Close()
+	turns := newWorkerTurns(ctx, m, workspace, model, conversation)
+	defer turns.session.Close()
 	local := commands.Handler{
 		Catalog: m, Provider: "antigravity", AuthMode: "google_oauth", Label: "Antigravity",
 		Switch: m.SwitchReady,
@@ -79,6 +58,7 @@ func Serve(ctx context.Context, m Selector, workspace, model, conversation strin
 			return errors.New("expected a stream-json user event with text content")
 		}
 		var r worker.Result
+		status := "SUCCESS"
 		if line, ok := syntax.Match(input.Message.Content); ok {
 			// Commands must be single plain user events. Keep unsupported
 			// attachments local without running the action or opening a worker.
@@ -89,14 +69,19 @@ func Serve(ctx context.Context, m Selector, workspace, model, conversation strin
 			}
 			r = worker.Result{Conversation: currentID, Response: syntax.ReplyMarker + " " + local.Run(ctx, line)}
 		} else {
-			result, err := s.Turn(ctx, input.Message.Content)
+			var err error
+			r, err = turns.run(ctx, input.Message.Content)
 			if err != nil {
-				return err
+				message := blockedTurn(err)
+				if message == "" {
+					return err
+				}
+				status = "ERROR"
+				r = worker.Result{Conversation: currentID, Response: syntax.ReplyMarker + " " + message}
 			}
-			r = result
 			currentID = r.Conversation
 		}
-		if err := enc.Encode(map[string]any{"event": "result", "result": map[string]string{"status": "SUCCESS", "conversation_id": r.Conversation, "response": r.Response}}); err != nil {
+		if err := enc.Encode(map[string]any{"event": "result", "result": map[string]string{"status": status, "conversation_id": r.Conversation, "response": r.Response}}); err != nil {
 			return err
 		}
 	}

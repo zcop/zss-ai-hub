@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"zss.local/zai/internal/providers/antigravity/failure"
 )
 
 type nativeProcess struct {
@@ -21,6 +23,7 @@ type nativeProcess struct {
 	job          uintptr
 	stdin        io.WriteCloser
 	stdout       *os.File
+	diagnostics  failure.Diagnostics
 	done         chan struct{}
 	killOnce     sync.Once
 	closeOnce    sync.Once
@@ -72,29 +75,32 @@ func StartNative(ctx context.Context, cfg Config) (Process, error) {
 	// The agent owns its own credentials and native permission decisions.
 	prepare(cmd, home)
 	// Own stdout separately so Wait cannot discard a final buffered result.
-	// Leaving stderr nil discards arbitrary private diagnostics.
+	// Bound Wait even if a descendant inherits the diagnostics pipe.
+	p := &nativeProcess{done: make(chan struct{}), conversation: cfg.Conversation}
+	cmd.Stderr = &p.diagnostics
+	cmd.WaitDelay = 250 * time.Millisecond
 	rd, wr, err := os.Pipe()
 	if err != nil {
-		return nil, ErrWorkerFailed
+		return nil, ErrWorkerStart
 	}
 	defer wr.Close()
 	cmd.Stdout = wr
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		rd.Close()
-		return nil, ErrWorkerFailed
+		return nil, ErrWorkerStart
 	}
 	if cmd.Start() != nil {
 		in.Close()
 		rd.Close()
-		return nil, ErrWorkerFailed
+		return nil, ErrWorkerStart
 	}
-	p := &nativeProcess{pid: cmd.Process.Pid, stdin: in, stdout: rd, done: make(chan struct{}), conversation: cfg.Conversation}
+	p.pid, p.stdin, p.stdout = cmd.Process.Pid, in, rd
 	if err := p.attach(); err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		rd.Close()
-		return nil, err
+		return nil, ErrWorkerStart
 	}
 	go p.reap(cmd)
 	if err := ctx.Err(); err != nil {
@@ -131,10 +137,16 @@ func (p *nativeProcess) Turn(ctx context.Context, prompt string) (Result, error)
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	if len(prompt) > 4<<20 || !utf8.ValidString(prompt) || !p.turn.TryLock() {
-		return Result{}, ErrWorkerFailed
+	if len(prompt) > 4<<20 || !utf8.ValidString(prompt) {
+		return Result{}, errors.New("Antigravity requires a valid UTF-8 prompt of at most 4 MiB")
+	}
+	if !p.turn.TryLock() {
+		return Result{}, ErrConversationBusy
 	}
 	defer p.turn.Unlock()
+	if p.conversation != "" {
+		p.diagnostics.Reset()
+	}
 	stop := context.AfterFunc(ctx, p.abort)
 	input := map[string]any{"event": "user", "message": map[string]string{"role": "user", "content": prompt}}
 	var result Result
@@ -145,12 +157,29 @@ func (p *nativeProcess) Turn(ctx context.Context, prompt string) (Result, error)
 	if !stop() || err != nil || ctx.Err() != nil {
 		// A partial turn may already have executed tools. Never reuse the
 		// process or retry its prompt after a failed or cancelled exchange.
+		var issue *TurnError
+		if errors.As(err, &issue) && ctx.Err() == nil {
+			// Give the CLI a brief chance to flush its final diagnostic.
+			p.stdin.Close()
+			select {
+			case <-p.done:
+			case <-ctx.Done():
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
 		p.abort()
 		p.Close()
 		if ctx.Err() != nil {
 			return Result{}, ctx.Err()
 		}
-		return Result{}, ErrWorkerFailed
+		if issue != nil {
+			issue.supplement(p.diagnostics.Info())
+			return Result{}, issue
+		}
+		if errors.Is(err, ErrWorkerFailed) {
+			return Result{}, err
+		}
+		return Result{}, ErrWorkerStream
 	}
 	p.conversation = result.Conversation
 	return result, nil
