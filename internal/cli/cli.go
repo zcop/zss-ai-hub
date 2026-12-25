@@ -171,7 +171,7 @@ Usage: zai [command]
       Check live health without switching the active login.
   status codex --credentials [--json]  Inspect configured credential storage and prerequisites
   start monitor [--watch] [--json]      Start scheduled usage checks
-  start monitor --watch --foreground [--once] [--no-rotate] [--poll 1s] [--json]
+  start monitor --watch --foreground [--provider codex|agy] [--once] [--no-rotate] [--poll 1s] [--json]
   stop|status monitor [--json]          Stop or inspect scheduled usage checks
   enable|disable|status auto-start [--json]
       Start both services on dashboard open or an explicit service start.

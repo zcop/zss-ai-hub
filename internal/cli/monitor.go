@@ -41,7 +41,7 @@ func monitorCommand(ctx context.Context, command string, args []string, out io.W
 	if command == "start" {
 		if len(args) > 0 && args[0] == "monitor" && slices.Contains(args[1:], "--watch") &&
 			slices.ContainsFunc(args[1:], func(arg string) bool {
-				return arg == "--foreground" || arg == "--once" || arg == "--no-rotate" || arg == "--poll"
+				return arg == "--foreground" || arg == "--once" || arg == "--no-rotate" || arg == "--poll" || arg == "--provider"
 			}) {
 			return quotaWatchCommand(ctx, args[1:], out, jsonOutput)
 		}

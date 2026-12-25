@@ -11,6 +11,7 @@ import (
 
 	"zss.local/zai/internal/manager"
 	"zss.local/zai/internal/monitor"
+	"zss.local/zai/internal/providers/antigravity"
 	"zss.local/zai/internal/providers/codex"
 )
 
@@ -23,8 +24,9 @@ type watchResult struct {
 }
 
 func quotaWatchCommand(ctx context.Context, args []string, out io.Writer, asJSON bool) error {
-	usage := errors.New("usage: zai start monitor --watch --foreground [--once] [--no-rotate] [--poll 1s] [--json]")
+	usage := errors.New("usage: zai start monitor --watch --foreground [--provider codex|agy] [--once] [--no-rotate] [--poll 1s] [--json]")
 	interval := time.Second
+	providerName := "codex"
 	seen := make(map[string]bool)
 	for i := 0; i < len(args); i++ {
 		flag := args[i]
@@ -34,6 +36,12 @@ func quotaWatchCommand(ctx context.Context, args []string, out io.Writer, asJSON
 		seen[flag] = true
 		switch flag {
 		case "--watch", "--foreground", "--once", "--no-rotate":
+		case "--provider":
+			i++
+			if i == len(args) || args[i] != "codex" && args[i] != "agy" {
+				return usage
+			}
+			providerName = args[i]
 		case "--poll":
 			i++
 			if i == len(args) {
@@ -51,12 +59,20 @@ func quotaWatchCommand(ctx context.Context, args []string, out io.Writer, asJSON
 	if !seen["--watch"] || !seen["--foreground"] && !seen["--once"] {
 		return usage
 	}
-	m, err := codexManager()
+	var m *manager.Manager
+	var cursor monitor.CheckpointWatch
+	var err error
+	if providerName == "agy" {
+		m, err = (agyCommands{}).openManager()
+		cursor = &antigravity.QuotaLogWatch{}
+	} else {
+		m, err = codexManager()
+		cursor = &codex.QuotaLogWatch{}
+	}
 	if err != nil {
 		return err
 	}
 	defer m.Close()
-	var cursor codex.QuotaLogWatch
 	poll := func(ctx context.Context) error {
 		features, err := m.Features(ctx)
 		if err != nil {
