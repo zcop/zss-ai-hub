@@ -99,6 +99,10 @@ func (s *worker) forward(w http.ResponseWriter, r *http.Request, session *comman
 	defer cancel()
 	grant, err := s.backend.RelayGrant(ctx)
 	if err != nil || grant.ProfileID == "" {
+		if errors.Is(err, proxy.ErrUpstreamUnavailable) {
+			reject(w, 502, "Connection failed during workspace lookup. The model request was not sent. Try again.")
+			return
+		}
 		if rejectProxyError(w, err) {
 			return
 		}
@@ -140,14 +144,14 @@ func (s *worker) forward(w http.ResponseWriter, r *http.Request, session *comman
 			reject(w, retryStatus, "The client disconnected before retry.")
 			return
 		}
-		attempt.started = time.Now().UTC()
-		response, err := s.roundTrip(req, grant)
+		upstream := upstreamRequest{worker: s, session: session, grant: grant, request: req}
+		response, err := upstream.send(&attempt, cancel)
 		if err != nil {
 			if errors.Is(err, manager.ErrUsageDiscarded) {
 				if retryingQuota {
 					trace.Record("retry_response", "selection_changed", attempt.details(0))
 				}
-				reject(w, 503, "The selected profile or login changed before retry. Send the request again.")
+				reject(w, 503, "The selected profile or login changed. Check progress before continuing.")
 				return
 			}
 			if retryingQuota {
@@ -156,12 +160,13 @@ func (s *worker) forward(w http.ResponseWriter, r *http.Request, session *comman
 			if rejectProxyError(w, err) {
 				return
 			}
-			// The dispatcher distinguishes a failed proxy handshake from a
-			// dropped upstream connection after the tunnel was established.
-			if r.Context().Err() == nil && (!grant.RequiresOutboundProxy() || errors.Is(err, proxy.ErrUpstreamUnavailable)) {
-				s.report(grant.Binding(), 0, attempt.started, nil)
+			if errors.Is(err, errDeliveryUnknown) {
+				reject(w, 502, "Connection restored. The last request may have reached the server. Check progress before continuing.")
+				return
 			}
-			reject(w, 502, "Could not reach the selected workspace.")
+			// This local 502 carries no provider rejection. Recovery records
+			// the network outcome separately from the profile's health.
+			reject(w, 502, "The connection to the selected workspace failed. Check progress before continuing.")
 			return
 		}
 		// A second 429 has its own terminal decision on this same trace.
@@ -175,7 +180,7 @@ func (s *worker) forward(w http.ResponseWriter, r *http.Request, session *comman
 				session.states.remember(value, routeForTurn(grant))
 				w.Header().Set(turnHeader, value)
 			}
-			s.deliver(w, r, response, grant.Binding(), attempt, stream)
+			s.deliver(w, r, response, upstream, attempt, stream)
 			return
 		}
 		next, ok := s.rejection(ctx, w, session, response, grant, attempt)
@@ -227,8 +232,8 @@ func (s *worker) roundTrip(req *http.Request, grant manager.RelayGrant) (*http.R
 
 // Once a stream has started a second attempt could duplicate model output
 // or tool calls. Even an application error inside HTTP 200 is terminal.
-func (s *worker) deliver(w http.ResponseWriter, r *http.Request, response *http.Response, binding manager.RelayBinding, attempt upstreamAttempt, stream bool) {
-	defer response.Body.Close()
+func (s *worker) deliver(w http.ResponseWriter, r *http.Request, response *http.Response, upstream upstreamRequest, attempt upstreamAttempt, stream bool) {
+	binding := upstream.grant.Binding()
 	for _, name := range []string{"Content-Type", "X-Request-Id", "OpenAI-Model", "X-Models-Etag", "X-Reasoning-Included"} {
 		if value := response.Header.Get(name); value != "" {
 			w.Header().Set(name, value)
@@ -236,13 +241,7 @@ func (s *worker) deliver(w http.ResponseWriter, r *http.Request, response *http.
 	}
 	w.WriteHeader(response.StatusCode)
 	client := &flushWriter{dst: w}
-	var health string
-	var err error
-	if stream {
-		health, err = s.provider.RelayStream(client, response.Body)
-	} else {
-		_, err = io.Copy(client, response.Body)
-	}
+	health, err := s.copyResponse(client, response.Body, stream)
 	if health != "" {
 		if health == manager.RelayQuotaExhausted {
 			details := attempt.details(response.StatusCode)
@@ -254,8 +253,10 @@ func (s *worker) deliver(w http.ResponseWriter, r *http.Request, response *http.
 		_ = s.backend.ReportRelayStreamFailure(ctx, binding, health, attempt.started, retryTime(response.Header.Get("Retry-After")))
 	}
 	if err != nil {
-		if health == "" && !client.failed && r.Context().Err() == nil {
-			s.report(binding, 0, attempt.started, nil)
+		if health == "" && !client.failed && r.Context().Err() == nil && upstream.session.attached.Err() == nil {
+			// A recovered connection can serve the next turn, but cannot
+			// resume a partial stream.
+			_ = upstream.reconnect(&recoveryBudget{}, "stream", err)
 		}
 		// Do not turn a truncated stream into a successful response.
 		panic(http.ErrAbortHandler)
@@ -263,6 +264,16 @@ func (s *worker) deliver(w http.ResponseWriter, r *http.Request, response *http.
 	if health == "" {
 		s.report(binding, response.StatusCode, attempt.started, nil)
 	}
+}
+
+// Close the response and release its proxy slot before a recovery probe.
+func (s *worker) copyResponse(dst io.Writer, body io.ReadCloser, stream bool) (string, error) {
+	defer body.Close()
+	if stream {
+		return s.provider.RelayStream(dst, body)
+	}
+	_, err := io.Copy(dst, body)
+	return "", err
 }
 
 func (s *worker) report(binding manager.RelayBinding, status int, started time.Time, retry *time.Time) error {

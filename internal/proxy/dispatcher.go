@@ -138,6 +138,9 @@ func (d *Dispatcher) RoundTrip(req *http.Request, route Route) (*http.Response, 
 			return nil, ctx.Err()
 		}
 		if key.proxied && !ready.Load() {
+			if ConnectionLost(err) {
+				return nil, ErrProxyNetwork
+			}
 			return nil, ErrProxyUnavailable
 		}
 		return nil, ErrUpstreamUnavailable

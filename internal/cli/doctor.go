@@ -91,7 +91,11 @@ func doctorCommand(ctx context.Context, args []string, out io.Writer) error {
 				return err
 			}
 			for _, event := range details.Events {
-				if _, err := fmt.Fprintf(out, "%s  %s  %-8s %-10s %s\n", event.Time.Format(time.RFC3339), event.OperationID, event.Component, event.Command, event.Outcome); err != nil {
+				outcome := event.Outcome
+				if event.Probes != nil {
+					outcome = fmt.Sprintf("%s  stage=%s  probes=%d", outcome, event.Stage, *event.Probes)
+				}
+				if _, err := fmt.Fprintf(out, "%s  %s  %-8s %-10s %s\n", event.Time.Format(time.RFC3339), event.OperationID, event.Component, event.Command, outcome); err != nil {
 					return err
 				}
 			}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"zss.local/zai/internal/manager/provider"
+	"zss.local/zai/internal/proxy"
 )
 
 // Keep this cache separate from native discovery. It stores no credentials
@@ -85,7 +86,10 @@ func discoverProxiedWorkspace(ctx context.Context, origin string, grant provider
 	}
 	const maxAccountsBody = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAccountsBody+1))
-	if err != nil || len(data) > maxAccountsBody {
+	if err != nil {
+		return "", "", proxy.ErrUpstreamUnavailable
+	}
+	if len(data) > maxAccountsBody {
 		return "", "", errRelayRoute
 	}
 	return selectProxiedWorkspace(data, grant.WorkspaceID, origin)

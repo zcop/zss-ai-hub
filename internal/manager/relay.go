@@ -20,7 +20,7 @@ type RelayGrant struct {
 	gatewayThreshold  int
 	profileFailover   bool
 	retry             *relayRetry
-	renewed           bool
+	revalidate        bool
 	egress            proxy.Route
 	ProfileID         string `json:"-"`
 	provider.RelayCredential
@@ -28,6 +28,13 @@ type RelayGrant struct {
 
 func (RelayGrant) String() string   { return "[private relay grant]" }
 func (RelayGrant) GoString() string { return "[private relay grant]" }
+
+// ForReconnect preserves the original route and requires a fresh check of
+// the active selection and credentials before probing or sending again.
+func (g RelayGrant) ForReconnect() RelayGrant {
+	g.revalidate = true
+	return g
+}
 
 // Check an adapter's login modes separately from the manager's identity
 // binding. The latter is mandatory even when a mode is supported.
@@ -262,6 +269,9 @@ func (m *Manager) routeRelayGrant(ctx context.Context, adapter provider.Relay, r
 	if err != nil {
 		if proxyRequestFailed(err) {
 			return RelayGrant{}, err
+		}
+		if proxy.ConnectionLost(err) {
+			return RelayGrant{}, proxy.ErrUpstreamUnavailable
 		}
 		// A local routing failure carries no upstream HTTP status.
 		if ctx.Err() == nil {

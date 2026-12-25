@@ -8,6 +8,46 @@ import (
 	"zss.local/zai/internal/manager/provider"
 )
 
+// A failed connection cannot clear a login rejection, a provider hold or
+// a known empty window. Do not give an expired service failure a new lease.
+func (r record) keepHealthOnDisconnect(now time.Time) bool {
+	live := r.Live
+	if live == nil || live.CheckedAt.After(now) {
+		return false
+	}
+	if r.authRejected() || live.RetryAt != nil && live.RetryAt.After(now) ||
+		r.relayQuotaBlocked(now) || r.hasCurrentWeeklyDepletion(now) {
+		return true
+	}
+	if live.Health == "rate_limited" {
+		return live.NextCheckAt.After(now) || live.LimitResetAt != nil && live.LimitResetAt.After(now)
+	}
+	return r.relayWaiting(now) && live.Health != "network_error" ||
+		live.Health == "ready" && r.freshQuota(now) && r.Quota.Selection.Exhausted
+}
+
+// Keep the original observation time and limit evidence. If the check was
+// already due, back off without extending the freshness of an old balance.
+func (r record) deferDisconnectedCheck(tx *sql.Tx, now time.Time) error {
+	if r.scheduledCheckAt(now).After(now) {
+		return nil
+	}
+	live := r.Live
+	if live.Health == "ready" {
+		live.Health = "stale"
+	}
+	next := now.Add(time.Minute)
+	if reset := live.LimitResetAt; reset != nil && reset.After(now) && reset.Before(next) {
+		next = *reset
+	}
+	if live.RetryAt != nil && live.RetryAt.After(next) {
+		next = *live.RetryAt
+	}
+	live.NextCheckAt = next
+	_, err := tx.Exec("UPDATE live_checks SET health=?, next_check_at=? WHERE profile_id=?", live.Health, next, r.ID)
+	return err
+}
+
 func saveUsage(tx *sql.Tx, adapter provider.QuotaSelector, r *record, result UsageResult, now time.Time) error {
 	next := now.Add(DefaultRefreshInterval)
 	switch result.Health {
@@ -56,7 +96,8 @@ func storeUsage(tx *sql.Tx, adapter provider.QuotaSelector, r *record, result Us
 	switch result.Health {
 	case "ready", "stale", "unsupported", "credentials_rotated":
 		// None of these is evidence of a broken profile or service.
-	case "proxy_error":
+	case "proxy_error", "network_error":
+		// An interrupted check supplies no new evidence about the account.
 		if r.Live != nil {
 			live.ConsecutiveFailures = r.Live.ConsecutiveFailures
 		}

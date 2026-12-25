@@ -83,7 +83,7 @@ func (m *Manager) RetryRelayAuth(ctx context.Context, rejected RelayGrant, start
 		clearJob()
 		return m.failoverRelayAuth(ctx, binding, started, false)
 	}
-	grant.renewed = true
+	grant.revalidate = true
 	return grant, nil
 }
 

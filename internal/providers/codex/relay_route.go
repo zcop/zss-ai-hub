@@ -5,6 +5,7 @@ package codex
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -67,6 +68,9 @@ func (a Adapter) RelayCredential(ctx context.Context, home string, raw []byte) (
 		}
 		return nil
 	})
+	if errors.Is(err, context.DeadlineExceeded) {
+		return provider.RelayCredential{}, context.DeadlineExceeded
+	}
 	if err != nil || a.verifyRPCTarget(home, raw, "chatgpt", login.workspace) != nil {
 		return provider.RelayCredential{}, errRelayRoute
 	}

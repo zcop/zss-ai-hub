@@ -129,7 +129,7 @@ func (m *Manager) switchReason(r record, policy SwitchPolicy, now time.Time, rel
 		if policy.InvalidAuth && r.Status == "missing" {
 			return "auth_required"
 		}
-	case "unavailable", "network_error", "rate_limited", "forbidden", "invalid_response", "route_error", "error":
+	case "unavailable", "rate_limited", "forbidden", "invalid_response", "route_error", "error":
 		if r.Relay != nil && r.Relay.Health == "ok" && r.Relay.CheckedAt.After(r.Live.CheckedAt) {
 			return ""
 		}

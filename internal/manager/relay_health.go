@@ -67,8 +67,8 @@ type RelayCheck struct {
 	CheckedAt  time.Time `json:"checked_at"`
 }
 
-// Only failures that indicate account, service or transport problems should
-// affect selection. A bad request (400) tells us nothing about this login.
+// A transport failure can schedule a check but cannot authorize a switch.
+// A bad request (400) tells us nothing about this login.
 func relayHealth(status int) string {
 	switch {
 	case status >= 200 && status < 300:
@@ -147,13 +147,16 @@ func (m *Manager) recordRelay(ctx context.Context, target RelayBinding, result U
 			return ErrUsageDiscarded
 		}
 	}
+	if result.Health == "network_error" && r.keepHealthOnDisconnect(time.Now()) {
+		return tx.Commit()
+	}
 	if err := saveRelayResult(tx, &r, result); err != nil {
 		return err
 	}
 	// A quota error inside a stream cannot be replayed. Select the standby
 	// now so the next user turn does not have to wait for a monitor tick.
 	streamLimit := result.Health == RelayQuotaExhausted && result.HTTPStatus == 0
-	if !started.IsZero() && (r.Relay.needsRecheck() || streamLimit) {
+	if result.Health != "network_error" && !started.IsZero() && (r.Relay.needsRecheck() || streamLimit) {
 		return m.switchAfterRelayError(ctx, tx, target, r)
 	}
 	return tx.Commit()
@@ -240,8 +243,11 @@ func (m *Manager) verifyRoute(ctx context.Context, job *usageJob) string {
 	if err == nil {
 		return ""
 	}
-	if job.egress.Proxy != nil && (proxyRequestFailed(err) || errors.Is(err, context.DeadlineExceeded)) {
+	if job.egress.Proxy != nil && (proxyRequestFailed(err) || proxy.ConnectionLost(err)) {
 		return "proxy_error"
+	}
+	if proxy.ConnectionLost(err) {
+		return "network_error"
 	}
 	return "route_error"
 }

@@ -173,6 +173,8 @@ func (m *Manager) refresh(ctx context.Context, name, id string, options usageOpt
 			}
 			if route.Proxy != nil && err != nil {
 				result = UsageResult{Health: "proxy_error"}
+			} else if err != nil && (result.Health == "network_error" || proxy.ConnectionLost(err)) {
+				result = UsageResult{Health: "network_error"}
 			} else if err != nil {
 				result = UsageResult{Health: "error"}
 			}
@@ -252,15 +254,15 @@ func (m *Manager) finishUsage(ctx context.Context, adapter provider.QuotaSelecto
 		r.Relay, job.record.Relay = nil, nil
 	}
 	switch {
-	case result.Health == "proxy_error" || result.Health == "ready" && job.routeHealth == "proxy_error" && m.relayActive():
-		if result.Health == "ready" {
-			if err = saveQuota(tx, adapter, &job.record, result, now); err != nil {
-				return false, err
-			}
+	case (result.Health == "network_error" || result.Health == "proxy_error") && r.keepHealthOnDisconnect(now):
+		err = job.record.deferDisconnectedCheck(tx, now)
+	case result.Health == "ready" && (job.routeHealth == "proxy_error" || job.routeHealth == "network_error") && m.relayActive():
+		if err = saveQuota(tx, adapter, &job.record, result, now); err != nil {
+			return false, err
 		}
 		// Egress failure is separate from the login or a recorded model rejection.
 		if !r.relayWaiting(now) && !r.relayQuotaBlocked(now) {
-			err = saveUsage(tx, nil, &job.record, UsageResult{Health: "proxy_error"}, now)
+			err = saveUsage(tx, nil, &job.record, UsageResult{Health: job.routeHealth}, now)
 		}
 	case result.Health == "ready" && job.routeHealth == "route_error" && m.relayActive():
 		if err = saveQuota(tx, adapter, &job.record, result, now); err != nil {

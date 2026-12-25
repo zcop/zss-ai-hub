@@ -9,6 +9,32 @@ import (
 	"zss.local/zai/internal/manager"
 )
 
+// RelayRecovery records one recovery result without the underlying network
+// error, endpoint, profile or request details.
+func RelayRecovery(stage, outcome string, probes int) {
+	if !validRelayRecovery(stage, outcome, probes) {
+		return
+	}
+	entry := slog.NewRecord(time.Now().UTC(), slog.LevelInfo, "operation", 0)
+	entry.Add("operation_id", operationID(), "component", "relay", "command", "network_recovery",
+		"version", Version, "outcome", outcome, "stage", stage, "probes", probes)
+	writeRecord(entry)
+}
+
+func validRelayRecovery(stage, outcome string, probes int) bool {
+	switch stage {
+	case "connect", "awaiting_response", "stream":
+	default:
+		return false
+	}
+	switch outcome {
+	case "restored", "exhausted", "cancelled", "route_changed":
+		return probes >= 0 && probes <= 4
+	default:
+		return false
+	}
+}
+
 // A trace belongs to one forwarded request. Allocate its local operation ID
 // only on a quota event, never from the client's or provider's request ID.
 type QuotaTrace struct{ id string }

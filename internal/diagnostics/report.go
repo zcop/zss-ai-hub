@@ -29,6 +29,8 @@ type Event struct {
 	Command     string        `json:"command"`
 	Outcome     string        `json:"outcome"`
 	Quota       *QuotaDetails `json:"quota,omitempty"`
+	Stage       string        `json:"stage,omitempty"`
+	Probes      *int          `json:"probes,omitempty"`
 }
 
 func Collect() Report {
@@ -49,12 +51,20 @@ func Collect() Report {
 			if _, err := hex.DecodeString(event.OperationID); err != nil {
 				continue
 			}
-			if event.Quota != nil {
+			switch {
+			case event.Command == "network_recovery":
+				if event.Quota != nil || event.Probes == nil || !validRelayRecovery(event.Stage, event.Outcome, *event.Probes) {
+					continue
+				}
+				event.Component = "relay"
+			case event.Stage != "" || event.Probes != nil:
+				continue
+			case event.Quota != nil:
 				if !event.Quota.valid(event.Command, event.Outcome) {
 					continue
 				}
 				event.Component = "relay"
-			} else {
+			default:
 				switch event.Outcome {
 				case "ok", "failed", "interrupted", "panic":
 				default:

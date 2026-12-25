@@ -69,6 +69,10 @@ type profileTransport struct {
 }
 
 func (t profileTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return t.send(req, false)
+}
+
+func (t profileTransport) send(req *http.Request, recoverConnection bool) (*http.Response, error) {
 	if t.manager.outbound == nil || t.route.Proxy == nil && !t.route.DirectFallback {
 		closeProxyRequest(req)
 		return nil, proxy.ErrProxyUnavailable
@@ -79,6 +83,11 @@ func (t profileTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, proxy.ErrProxyUnavailable
 	}
 	resp, err := t.manager.outbound.RoundTrip(req, t.route)
+	// Model traffic gets a chance to reconnect through this exact proxy
+	// before its cooldown starts. Explicit handshake rejections are final.
+	if recoverConnection && errors.Is(err, proxy.ErrProxyNetwork) {
+		return nil, err
+	}
 	if errors.Is(err, proxy.ErrProxyUnavailable) && req.Context().Err() == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -119,7 +128,12 @@ func (m *Manager) RoundTripRelayProxy(req *http.Request, grant RelayGrant) (*htt
 		closeProxyRequest(req)
 		return nil, err
 	}
-	return (profileTransport{m, grant.egress}).RoundTrip(req)
+	return (profileTransport{m, grant.egress}).send(req, true)
+}
+
+// ReportRelayProxyFailure applies the cooldown only to the original revision.
+func (m *Manager) ReportRelayProxyFailure(ctx context.Context, grant RelayGrant) error {
+	return m.ReportProxyFailure(ctx, grant.egress)
 }
 
 func closeProxyRequest(req *http.Request) {
@@ -142,7 +156,7 @@ func (m *Manager) validateDirectRetry(ctx context.Context, q rowQuerier, retry *
 // Rebuilding a large request can outlast its selection, login or policy.
 // Refuse to send a retry after a switch or a change to either credential.
 func (m *Manager) validateRetrySend(ctx context.Context, grant RelayGrant) error {
-	if grant.retry == nil && !grant.renewed {
+	if grant.retry == nil && !grant.revalidate {
 		return nil
 	}
 	tx, err := m.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -157,7 +171,7 @@ func (m *Manager) validateRetrySend(ctx context.Context, grant RelayGrant) error
 	}
 	current, activation, err := m.relaySelection(tx, grant.retry)
 	if err != nil || activation != grant.activation || current.ID != grant.ProfileID ||
-		!hmac.Equal(current.digest, grant.digest) || grant.renewed && (!m.relayActive() || !current.relayLoginValid(m.provider, time.Now())) {
+		!hmac.Equal(current.digest, grant.digest) || grant.revalidate && (!m.relayActive() || !current.relayLoginValid(m.provider, time.Now())) {
 		return ErrUsageDiscarded
 	}
 	if _, err := m.validatedSnapshot(current); err != nil {
