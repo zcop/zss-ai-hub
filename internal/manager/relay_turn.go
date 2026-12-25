@@ -133,3 +133,27 @@ func (m *Manager) AcknowledgeWorkerTurn(ctx context.Context, session string) err
 	}
 	return nil
 }
+
+// WorkerConversation returns the last native worker conversation recorded for
+// a frontend session. The value is metadata only and is used to resume a
+// private provider history after the relay process restarts.
+func (m *Manager) WorkerConversation(ctx context.Context, session string) (string, error) {
+	if !validRelayTurnID(session) {
+		return "", ErrWorkerTurnMissing
+	}
+	var backend string
+	err := m.db.QueryRowContext(ctx, `SELECT backend_id FROM relay_turns
+		WHERE provider=? AND session_id=? AND backend_id<>''
+		ORDER BY COALESCE(completed_at, started_at) DESC LIMIT 1`,
+		m.provider.ID(), session).Scan(&backend)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !validRelayTurnID(backend) {
+		return "", ErrWorkerTurnMissing
+	}
+	return backend, nil
+}

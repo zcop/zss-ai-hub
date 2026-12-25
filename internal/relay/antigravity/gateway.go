@@ -14,7 +14,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"zss.local/zai/internal/manager"
 	"zss.local/zai/internal/providers/antigravity/worker"
+	"zss.local/zai/internal/relay/commands"
+	"zss.local/zai/internal/relay/commands/syntax"
 )
 
 // GeminiBackend runs one selected native AGY worker turn. It must keep
@@ -49,14 +52,48 @@ func (b *ManagerGeminiBackend) RunGeminiTurn(ctx context.Context, request Gemini
 	b.mu.Lock()
 	turns := b.sessions[request.Conversation]
 	if turns == nil {
-		// Do not bind a new frontend conversation to a profile history before
-		// its first turn. Native AGY creates the worker history after delivery.
-		turns = newWorkerTurns(ctx, b.Selector, b.Workspace, request.Model, "", "", true)
+		// A saved backend ID lets a restarted relay resume the private worker
+		// history. New frontend conversations start an unbound worker session.
+		backendConversation := ""
+		if lookup, ok := b.Selector.(interface {
+			WorkerConversation(context.Context, string) (string, error)
+		}); ok {
+			var lookupErr error
+			backendConversation, lookupErr = lookup.WorkerConversation(ctx, request.Conversation)
+			if lookupErr != nil {
+				b.mu.Unlock()
+				return worker.Result{}, lookupErr
+			}
+		}
+		turns = newWorkerTurns(ctx, b.Selector, b.Workspace, request.Model, backendConversation, request.Conversation, true)
 		b.sessions[request.Conversation] = turns
 	}
 	turns.model = request.Model
 	b.mu.Unlock()
+	if line, ok := syntax.Match(request.Prompt); ok {
+		local := commands.Handler{
+			Catalog: b.Selector, Provider: "antigravity", AuthMode: "google_oauth", Label: "Antigravity",
+			Switch: b.Selector.SwitchReady, Acknowledge: turns.acknowledge,
+		}
+		return worker.Result{Conversation: request.Conversation, Response: syntax.ReplyMarker + " " + local.Run(ctx, line)}, nil
+	}
 	return turns.runStream(ctx, request.Prompt, uuid.NewString(), sink)
+}
+
+// AcknowledgeGeminiTurn is called after a successful SSE result has been
+// written to the native frontend. Failed or disconnected responses stay in
+// the manager journal and require explicit acknowledgement.
+func (b *ManagerGeminiBackend) AcknowledgeGeminiTurn(ctx context.Context, session string) error {
+	if b == nil {
+		return manager.ErrWorkerTurnMissing
+	}
+	b.mu.Lock()
+	turns := b.sessions[session]
+	b.mu.Unlock()
+	if turns == nil {
+		return manager.ErrWorkerTurnMissing
+	}
+	return turns.acknowledgeTurn(ctx)
 }
 
 // CloseGeminiSession releases the worker process associated with a frontend
@@ -401,6 +438,11 @@ func (g *GeminiGateway) stream(w http.ResponseWriter, r *http.Request, id string
 			}
 			if event.Kind == "question" || event.Kind == "permission" || event.Kind == "result" {
 				if event.Kind == "result" {
+					if acknowledger, ok := g.Backend.(interface {
+						AcknowledgeGeminiTurn(context.Context, string) error
+					}); ok {
+						_ = acknowledger.AcknowledgeGeminiTurn(r.Context(), id)
+					}
 					g.finish(id, session)
 				}
 				return
