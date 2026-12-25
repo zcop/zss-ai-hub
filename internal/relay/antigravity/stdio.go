@@ -152,6 +152,14 @@ func serveSession(ctx context.Context, m Selector, workspace, model, conversatio
 					return err
 				}
 				message := blockedTurn(err)
+				// The live ACP transport must keep its event stream usable after
+				// a native turn fails. A raw worker failure would otherwise close
+				// the bridge before the frontend receives a result and would look
+				// like a network disconnect. Legacy result-only clients retain
+				// their existing error return behavior.
+				if message == "" && stream && errors.Is(err, worker.ErrWorkerFailed) {
+					message = err.Error()
+				}
 				if message == "" {
 					return err
 				}
