@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -13,7 +14,8 @@ import (
 // WeeklyWindowResult only exposes safe, user-facing failure reasons.
 type WeeklyWindowResult struct {
 	Account Profile `json:"account"`
-	Outcome string  `json:"outcome"` // started, unverified, skipped, failed
+	Outcome string  `json:"outcome"`         // started, unverified, skipped, failed
+	Stage   string  `json:"stage,omitempty"` // initial or defensive
 	Reason  string  `json:"reason,omitempty"`
 }
 
@@ -39,7 +41,7 @@ func (p Profile) NeedsWeeklyStart(now time.Time) bool {
 		case "short":
 			short = true
 		case "weekly":
-			if w.ResetAt != nil && !w.ResetAt.IsZero() {
+			if w.ResetAt != nil && w.ResetAt.After(now) {
 				return false
 			}
 			weekly = true
@@ -54,8 +56,127 @@ func (p Profile) NeedsWeeklyStart(now time.Time) bool {
 }
 
 func (r record) weeklyStartDue(now time.Time) bool {
-	return (r.weeklyStart.IsZero() || now.Sub(r.weeklyStart) >= weeklyStartRetryInterval) &&
-		len(r.identity) != 0 && r.NeedsWeeklyStart(now)
+	if len(r.identity) == 0 || r.cooling(now) || r.familyHeld(r.PrimaryFamily(), now) {
+		return false
+	}
+	defensiveCycle := r.weeklyCountdown.DefensivePing && r.weeklyCountdown.ResetAt != nil && r.weeklyCountdown.ResetAt.After(now)
+	initial := !defensiveCycle && (r.weeklyStart.IsZero() || now.Sub(r.weeklyStart) >= weeklyStartRetryInterval) && r.NeedsWeeklyStart(now)
+	return initial || r.weeklyCountdownDue(now)
+}
+
+func (r record) weeklyCountdownDue(now time.Time) bool {
+	state := r.weeklyCountdown
+	currentReset := codexWeeklyReset(r.Quota)
+	return r.Provider == "codex" && r.Enabled && r.Quota != nil && r.Live != nil &&
+		r.health(now) == "ready" && currentReset != nil && currentReset.After(now) &&
+		state.ResetAt != nil && state.ResetAt.After(now) &&
+		state.Refreshes >= 2 && !state.Anchored && !state.DefensivePing && fullCodexQuota(r.Quota)
+}
+
+func fullCodexQuota(q *Quota) bool {
+	if q == nil {
+		return false
+	}
+	short, weekly := false, false
+	for _, w := range q.Windows {
+		if w.Pool != "codex" || w.RemainingPercent == nil || *w.RemainingPercent != 100 {
+			continue
+		}
+		switch w.Window {
+		case "short":
+			short = true
+		case "weekly":
+			weekly = true
+		}
+	}
+	return short && weekly
+}
+
+func codexWeeklyReset(q *Quota) *time.Time {
+	if q == nil {
+		return nil
+	}
+	for i := range q.Windows {
+		w := &q.Windows[i]
+		if w.Pool == "codex" && w.Window == "weekly" && w.ResetAt != nil && !w.ResetAt.IsZero() {
+			return w.ResetAt
+		}
+	}
+	return nil
+}
+
+func (r *record) updateWeeklyCountdown(tx *sql.Tx, previous *Quota, now time.Time) error {
+	// Keep the cycle marker while a short window is cooling down. A defensive
+	// ping may consume a small amount of short-window quota, and deleting the
+	// marker here would permit another defensive ping in that same week.
+	if r.Provider != "codex" || r.Quota == nil || !fullCodexQuota(r.Quota) {
+		return nil
+	}
+	reset := codexWeeklyReset(r.Quota)
+	if reset == nil || reset.IsZero() {
+		// Leave a prior marker intact. If its timestamp has expired, the
+		// existing missing-timestamp start path can still issue the initial
+		// ping. If it is current, this observation is simply incomplete.
+		return nil
+	}
+	state := r.weeklyCountdown
+	logObservation := false
+	if state.ResetAt == nil || state.ResetAt.Before(now) {
+		state = weeklyCountdownState{ResetAt: reset, ObservedAt: now, SpanSeconds: int64(reset.Sub(now) / time.Second), Refreshes: 1}
+		logObservation = true
+	} else if previous != nil && fullCodexQuota(previous) && now.Sub(state.ObservedAt) >= r.RefreshInterval() {
+		previousSpan := time.Duration(state.SpanSeconds) * time.Second
+		elapsed := now.Sub(state.ObservedAt)
+		currentSpan := reset.Sub(now)
+		// A real countdown keeps the absolute reset anchored while the
+		// remaining span shrinks by elapsed time. A moving seven-day date is
+		// evidence that the provider has not started the weekly window.
+		drift := currentSpan - (previousSpan - elapsed)
+		if drift < 0 {
+			drift = -drift
+		}
+		state.Anchored = drift <= 2*time.Minute
+		state.Refreshes++
+		state.ObservedAt = now
+		state.ResetAt = reset
+		state.SpanSeconds = int64(currentSpan / time.Second)
+		logObservation = true
+	}
+	r.weeklyCountdown = state
+	data, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO settings(key,value) VALUES(?,?)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, r.Provider+".weekly_countdown."+r.ID, string(data))
+	if err != nil {
+		return err
+	}
+	if !logObservation {
+		return nil
+	}
+	outcome, reason := "observed", "initial full quota"
+	if state.Refreshes >= 2 {
+		if state.Anchored {
+			outcome, reason = "verified", "reset timestamp is counting down"
+		} else {
+			outcome, reason = "unanchored", "reset timestamp moves with the observation"
+		}
+	}
+	_, err = tx.Exec(`INSERT INTO weekly_window_events(provider,profile_id,stage,outcome,observed_at,reset_at,reason)
+		VALUES(?,?,?,?,?,?,?)`, r.Provider, r.ID, "observation", outcome, now, reset, reason)
+	return err
+}
+
+func (m *Manager) recordWeeklyWindowEvent(profileID, stage, outcome string, resetAt *time.Time, reason string) {
+	if stage != "initial" && stage != "defensive" {
+		return
+	}
+	if outcome != "started" && outcome != "unverified" && outcome != "failed" && outcome != "skipped" {
+		return
+	}
+	_, _ = m.db.Exec(`INSERT INTO weekly_window_events(provider,profile_id,stage,outcome,observed_at,reset_at,reason)
+		VALUES(?,?,?,?,?,?,?)`, m.provider.ID(), profileID, stage, outcome, time.Now().UTC(), resetAt, reason)
 }
 
 // StartWeeklyWindows explicitly starts all eligible idle Codex profiles. It
@@ -121,6 +242,13 @@ func (m *Manager) startWeeklyWindows(ctx context.Context, automatic bool) (Weekl
 			// lease and may use a newly rotated login for the same account.
 			m.verifyWeeklyWindow(ctx, &result)
 		}
+		resetAt := candidate.weeklyCountdown.ResetAt
+		if result.Account.Quota != nil {
+			if window := weeklyBalance(candidate.PrimaryFamily(), result.Account.Quota, time.Now()); window != nil {
+				resetAt = window.ResetAt
+			}
+		}
+		m.recordWeeklyWindowEvent(candidate.ID, result.Stage, result.Outcome, resetAt, result.Reason)
 		report.Results = append(report.Results, result)
 		// Automatic weekly starts intentionally visit every eligible profile.
 		// Each profile has its own hourly lease, so a reset on one subscription
@@ -130,7 +258,11 @@ func (m *Manager) startWeeklyWindows(ctx context.Context, automatic bool) (Weekl
 }
 
 func (m *Manager) pingWeeklyWindow(ctx context.Context, starter provider.WeeklyWindowStarter, candidate record, automatic bool) WeeklyWindowResult {
-	result := WeeklyWindowResult{Account: candidate.display(), Outcome: "skipped"}
+	stage := "initial"
+	if candidate.weeklyCountdownDue(time.Now()) {
+		stage = "defensive"
+	}
+	result := WeeklyWindowResult{Account: candidate.display(), Outcome: "skipped", Stage: stage}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	// The roster may predate another process's ping, a hold, or a route
@@ -139,6 +271,17 @@ func (m *Manager) pingWeeklyWindow(ctx context.Context, starter provider.WeeklyW
 		now := time.Now().UTC()
 		if !r.weeklyStartDue(now) || !hmac.Equal(candidate.digest, r.digest) {
 			return ErrUsageDiscarded
+		}
+		if stage == "defensive" {
+			r.weeklyCountdown.DefensivePing = true
+			data, err := json.Marshal(r.weeklyCountdown)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES(?,?)
+				ON CONFLICT(key) DO UPDATE SET value=excluded.value`, r.Provider+".weekly_countdown."+r.ID, string(data)); err != nil {
+				return err
+			}
 		}
 		if err := m.allowNativeNetwork(ctx, tx, r.ID); err != nil {
 			return err

@@ -292,6 +292,9 @@ func (m *Manager) finishUsage(ctx context.Context, adapter provider.QuotaSelecto
 		if err := job.record.observeWeeklyReset(tx, job.previousQuota, now); err != nil {
 			return false, err
 		}
+		if err := job.record.updateWeeklyCountdown(tx, job.previousQuota, now); err != nil {
+			return false, err
+		}
 	}
 	// Release in the same transaction so this result can be selected
 	// without allowing other in-flight checks to provide stale candidates.
