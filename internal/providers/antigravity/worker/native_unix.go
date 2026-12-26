@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func unixEnvironment(cmd *exec.Cmd, home string) {
+func unixEnvironment(cmd *exec.Cmd, home, temp string) {
 	path := "/usr/local/bin:/usr/bin:/bin"
 	if runtime.GOOS == "darwin" {
 		// Apple Silicon Homebrew installs command-line tools here. Keep the
@@ -24,7 +24,8 @@ func unixEnvironment(cmd *exec.Cmd, home string) {
 		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"),
 		"XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"),
 		"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"),
-		"TMPDIR=" + filepath.Join(home, ".tmp"),
+		"XDG_RUNTIME_DIR=" + temp,
+		"TMPDIR=" + temp, "TEMP=" + temp, "TMP=" + temp,
 	}
 
 }

@@ -7,8 +7,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func prepare(cmd *exec.Cmd, home string) {
-	unixEnvironment(cmd, home)
+func prepare(cmd *exec.Cmd, home, temp string) {
+	unixEnvironment(cmd, home, temp)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
 }
 

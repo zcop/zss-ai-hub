@@ -11,7 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func prepare(cmd *exec.Cmd, home string) {
+func prepare(cmd *exec.Cmd, home, temp string) {
 	root := os.Getenv("SystemRoot")
 	if root == "" {
 		root = os.Getenv("WINDIR")
@@ -23,7 +23,7 @@ func prepare(cmd *exec.Cmd, home string) {
 		"SystemRoot=" + root, "WINDIR=" + root,
 		"COMSPEC=" + filepath.Join(root, "System32", "cmd.exe"),
 		"PATHEXT=.COM;.EXE;.BAT;.CMD",
-		"TEMP=" + filepath.Join(home, ".tmp"), "TMP=" + filepath.Join(home, ".tmp")}
+		"TEMP=" + temp, "TMP=" + temp, "TMPDIR=" + temp}
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED, HideWindow: true}
 }
 

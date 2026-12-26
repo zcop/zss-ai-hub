@@ -73,18 +73,15 @@ func startProcess(ctx context.Context, cfg Config, args []string) (*nativeProces
 		!filepath.IsAbs(home) || !filepath.IsAbs(cfg.Workspace) {
 		return nil, fmt.Errorf("%w: invalid profile or workspace", ErrWorkerStart)
 	}
-	temp := filepath.Join(home, ".tmp")
-	if err := os.MkdirAll(temp, 0700); err != nil {
-		return nil, fmt.Errorf("%w: invalid private temporary directory", ErrWorkerStart)
-	}
-	if info, err := os.Lstat(temp); err != nil || !info.IsDir() {
-		return nil, fmt.Errorf("%w: invalid private temporary directory", ErrWorkerStart)
-	}
 	if strings.HasPrefix(cfg.Model, "-") || strings.ContainsAny(cfg.Model, "\x00\r\n") {
 		return nil, fmt.Errorf("%w: invalid model", ErrWorkerStart)
 	}
 	if cfg.Conversation != "" && !ValidID(cfg.Conversation) {
 		return nil, ErrHistory
+	}
+	temp, err := privateTemp(home)
+	if err != nil {
+		return nil, fmt.Errorf("%w: cannot prepare private temporary directory", ErrWorkerStart)
 	}
 	cmd := exec.Command(path, args...)
 	if cfg.History.Source != "" {
@@ -96,7 +93,7 @@ func startProcess(ctx context.Context, cfg Config, args []string) (*nativeProces
 	cmd.Dir = cfg.Workspace
 	// No ambient API key, gateway, proxy, desktop keyring or session bus.
 	// The agent owns its own credentials and native permission decisions.
-	prepare(cmd, home)
+	prepare(cmd, home, temp)
 	// Own stdout separately so Wait cannot discard a final buffered result.
 	// Bound Wait even if a descendant inherits the diagnostics pipe.
 	p := &nativeProcess{done: make(chan struct{}), conversation: cfg.Conversation}
@@ -132,6 +129,28 @@ func startProcess(ctx context.Context, cfg Config, args []string) (*nativeProces
 		return nil, err
 	}
 	return p, nil
+}
+
+// privateTemp keeps tool scratch files and temporary sockets inside the
+// selected profile. The worker environment is deliberately scrubbed, so the
+// platform default temporary directory would otherwise be inherited on some
+// systems (especially Windows).
+func privateTemp(home string) (string, error) {
+	temp := filepath.Join(home, ".tmp")
+	if err := os.MkdirAll(temp, 0700); err != nil {
+		return "", err
+	}
+	info, err := os.Lstat(temp)
+	if err != nil {
+		return "", err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return "", errors.New("private temporary path is not a directory")
+	}
+	if err := os.Chmod(temp, 0700); err != nil {
+		return "", err
+	}
+	return temp, nil
 }
 
 func (p *nativeProcess) abort() {
