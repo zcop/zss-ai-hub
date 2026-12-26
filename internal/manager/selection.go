@@ -253,6 +253,13 @@ func (r record) eligibleForSelection(policy SwitchPolicy, now time.Time) bool {
 	if !r.Enabled || r.busy(now) || r.health(now) != "ready" || r.familyHeld(r.PrimaryFamily(), now) {
 		return false
 	}
+	// A partial provider response may prove that the login works while still
+	// omitting a limiting window or its reset. Keep the account visible and
+	// usable for an explicit request, but do not make it an automatic standby
+	// until all selection windows are known.
+	if r.Quota == nil || r.Quota.Selection.Incomplete {
+		return false
+	}
 	if !policy.QuotaPaused && policy.Pools != "" {
 		// Like an explicit family route, a worker standby must be able
 		// to serve the requested model even if a different pool is full.

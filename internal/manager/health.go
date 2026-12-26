@@ -45,7 +45,12 @@ func (p Profile) health(now time.Time) string {
 	case p.Quota.Selection.Exhausted:
 		return "depleted"
 	case p.Quota.Selection.Incomplete:
-		return "unsupported"
+		// A successful provider check can still prove the account is usable
+		// for a direct request. Some providers omit a reset timestamp until
+		// that window has been used, so treating
+		// the whole profile as unsupported makes a valid login look broken.
+		// Selection still requires complete quota evidence below.
+		return "ready"
 	default:
 		return "ready"
 	}
