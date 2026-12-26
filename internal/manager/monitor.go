@@ -47,14 +47,14 @@ func (m *Manager) MonitorRefresh(ctx context.Context) (bool, error) {
 		}
 		err = ErrUsageUnhealthy
 	}
-	// A weekly ping can take longer than a usage check. Run one on an
-	// otherwise idle tick, after recovering any blocked selection.
-	if !ran {
-		var startErr error
-		ran, startErr = m.monitorWeeklyStart(ctx)
-		if startErr != nil {
-			return ran, startErr
-		}
+	// A weekly ping is independent of the ordinary one-profile refresh. The
+	// latter runs frequently enough to otherwise starve idle profiles forever.
+	// Each ping claims its own usage lease, so a profile that is being checked
+	// in this tick is skipped safely by startWeeklyWindows.
+	weeklyRan, startErr := m.monitorWeeklyStart(ctx)
+	ran = ran || weeklyRan
+	if startErr != nil {
+		return ran, startErr
 	}
 	return ran, err
 }
