@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="internal/ui/desktop/assets/mark.svg" width="36" height="36" align="center" alt=""> Z AI Hub
+  <img src="internal/ui/desktop/assets/mark.svg" width="36" height="36" align="middle" alt=""> Z AI Hub
 </h1>
 
 <p align="center">
