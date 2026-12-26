@@ -25,7 +25,7 @@ Usage: zai [command]
   --version                             Show the ZAI version
   init [--json]                         Initialize the catalog and first-run shell integration
   dashboard                             Manage Codex and AGY profiles in a terminal
-  doctor [--report] [--json]            Check installation or include a local bug report
+  doctor [--report] [--json]            Check provider, desktop, and storage dependencies
   providers [--json]                    List providers
   accounts [codex|agy] [--check | --removed] [--json]
       Show cached profiles, recheck local files, or list recoverable profiles.
