@@ -25,7 +25,7 @@ const (
 	geminiUserEnd         = "\n</USER_REQUEST>"
 )
 
-var geminiModelPath = regexp.MustCompile(`^/v1beta/models/([A-Za-z0-9][A-Za-z0-9._-]{0,127}):streamGenerateContent$`)
+var geminiModelPath = regexp.MustCompile(`^/v1beta/models/([A-Za-z0-9][A-Za-z0-9._+\-]{0,127}):streamGenerateContent$`)
 
 // GeminiRequest is the small, provider-neutral view needed to admit one AGY
 // turn. History, tool schemas, and system instructions remain in Raw.

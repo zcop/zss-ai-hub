@@ -35,12 +35,28 @@ type ManagerGeminiBackend struct {
 	Selector  Selector
 	Workspace string
 
-	mu       sync.Mutex
-	sessions map[string]*workerTurns
+	mu          sync.Mutex
+	sessions    map[string]*workerTurns
+	janitorStop chan struct{}
+	janitorDone chan struct{}
+	closeOnce   sync.Once
 }
 
+const (
+	managerGeminiSessionIdle  = 10 * time.Minute
+	managerGeminiReapInterval = time.Minute
+)
+
 func NewManagerGeminiBackend(selector Selector, workspace string) *ManagerGeminiBackend {
-	return &ManagerGeminiBackend{Selector: selector, Workspace: workspace, sessions: make(map[string]*workerTurns)}
+	b := &ManagerGeminiBackend{
+		Selector:    selector,
+		Workspace:   workspace,
+		sessions:    make(map[string]*workerTurns),
+		janitorStop: make(chan struct{}),
+		janitorDone: make(chan struct{}),
+	}
+	go b.reapLoop()
+	return b
 }
 
 func (b *ManagerGeminiBackend) RunGeminiTurn(ctx context.Context, request GeminiRequest, sink worker.EventSink) (worker.Result, error) {
@@ -50,6 +66,7 @@ func (b *ManagerGeminiBackend) RunGeminiTurn(ctx context.Context, request Gemini
 	if !worker.ValidID(request.Conversation) {
 		return worker.Result{}, errors.New("AGY request has an invalid conversation ID")
 	}
+	b.reapIdle(time.Now().UTC())
 	b.mu.Lock()
 	turns := b.sessions[request.Conversation]
 	if turns == nil {
@@ -70,7 +87,13 @@ func (b *ManagerGeminiBackend) RunGeminiTurn(ctx context.Context, request Gemini
 		b.sessions[request.Conversation] = turns
 	}
 	turns.model = request.Model
+	turns.active.Add(1)
+	turns.lastUsed.Store(time.Now().UTC().UnixNano())
 	b.mu.Unlock()
+	defer func() {
+		turns.active.Add(-1)
+		turns.lastUsed.Store(time.Now().UTC().UnixNano())
+	}()
 	if line, ok := syntax.Match(request.Prompt); ok {
 		local := commands.Handler{
 			Catalog: b.Selector, Provider: "antigravity", AuthMode: "google_oauth", Label: "Antigravity",
@@ -117,11 +140,56 @@ func (b *ManagerGeminiBackend) Close() {
 	if b == nil {
 		return
 	}
+	b.closeOnce.Do(func() {
+		if b.janitorStop != nil {
+			close(b.janitorStop)
+			if b.janitorDone != nil {
+				<-b.janitorDone
+			}
+		}
+		b.mu.Lock()
+		sessions := b.sessions
+		b.sessions = make(map[string]*workerTurns)
+		b.mu.Unlock()
+		for _, turns := range sessions {
+			turns.session.Close()
+		}
+	})
+}
+
+func (b *ManagerGeminiBackend) reapLoop() {
+	ticker := time.NewTicker(managerGeminiReapInterval)
+	defer ticker.Stop()
+	defer close(b.janitorDone)
+	for {
+		select {
+		case <-ticker.C:
+			b.reapIdle(time.Now().UTC())
+		case <-b.janitorStop:
+			return
+		}
+	}
+}
+
+func (b *ManagerGeminiBackend) reapIdle(now time.Time) {
+	if b == nil {
+		return
+	}
+	var stale []*workerTurns
 	b.mu.Lock()
-	sessions := b.sessions
-	b.sessions = make(map[string]*workerTurns)
+	for id, turns := range b.sessions {
+		if turns.active.Load() != 0 {
+			continue
+		}
+		last := turns.lastUsed.Load()
+		if last == 0 || now.Sub(time.Unix(0, last)) < managerGeminiSessionIdle {
+			continue
+		}
+		delete(b.sessions, id)
+		stale = append(stale, turns)
+	}
 	b.mu.Unlock()
-	for _, turns := range sessions {
+	for _, turns := range stale {
 		turns.session.Close()
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"zss.local/zai/internal/manager"
@@ -31,6 +32,8 @@ type workerTurns struct {
 	bindErr                  error
 	expectedID               string
 	target                   manager.WorkerTarget
+	active                   atomic.Int32
+	lastUsed                 atomic.Int64
 }
 
 type workerTurnJournal interface {
