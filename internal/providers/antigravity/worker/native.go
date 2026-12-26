@@ -73,6 +73,13 @@ func startProcess(ctx context.Context, cfg Config, args []string) (*nativeProces
 		!filepath.IsAbs(home) || !filepath.IsAbs(cfg.Workspace) {
 		return nil, fmt.Errorf("%w: invalid profile or workspace", ErrWorkerStart)
 	}
+	temp := filepath.Join(home, ".tmp")
+	if err := os.MkdirAll(temp, 0700); err != nil {
+		return nil, fmt.Errorf("%w: invalid private temporary directory", ErrWorkerStart)
+	}
+	if info, err := os.Lstat(temp); err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("%w: invalid private temporary directory", ErrWorkerStart)
+	}
 	if strings.HasPrefix(cfg.Model, "-") || strings.ContainsAny(cfg.Model, "\x00\r\n") {
 		return nil, fmt.Errorf("%w: invalid model", ErrWorkerStart)
 	}

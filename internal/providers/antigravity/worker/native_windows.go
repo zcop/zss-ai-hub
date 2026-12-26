@@ -17,7 +17,7 @@ func prepare(cmd *exec.Cmd, home string) {
 		"APPDATA=" + filepath.Join(home, "AppData", "Roaming"),
 		"LOCALAPPDATA=" + filepath.Join(home, "AppData", "Local"),
 		"PATH=" + filepath.Join(root, "System32") + ";" + root,
-		"SystemRoot=" + root, "TEMP=" + os.TempDir(), "TMP=" + os.TempDir()}
+		"SystemRoot=" + root, "TEMP=" + filepath.Join(home, ".tmp"), "TMP=" + filepath.Join(home, ".tmp")}
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED, HideWindow: true}
 }
 
