@@ -3,34 +3,53 @@
 </h1>
 
 <p align="center">
-  <strong>Manage OpenAI Codex and Google Antigravity profiles in one local dashboard.</strong><br>
-  See which profile is active, which is next, and when your quota resets.
+  <strong>Local account and quota management for OpenAI Codex and Google Antigravity.</strong><br>
+  Manage profiles, switching, usage checks, and optional local services while keeping each provider's chat client.
 </p>
 
-<p align="center"><sub>Preview data is synthetic.</sub></p>
+<p align="center"><sub>Development preview. Screenshots use synthetic data.</sub></p>
 
 <p align="center">
-  <a href="#get-started">Get started</a> &nbsp;·&nbsp;
-  <a href="https://github.com/zcop/zss-ai-hub/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess">Preview builds</a> &nbsp;·&nbsp;
+  <a href="#install">Install</a> &nbsp;·&nbsp;
+  <a href="#usage">Usage</a> &nbsp;·&nbsp;
+  <a href="https://github.com/zcop/zss-ai-hub/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess">Builds</a> &nbsp;·&nbsp;
   <a href="LICENSE">License</a>
 </p>
 
-### Desktop · Windows
+![Z AI Hub desktop dashboard showing provider profiles, quota bars, and reset times](.github/assets/desktop.png)
 
-Compare five-hour and weekly balances side by side. The native Windows app supports profile switching for Antigravity.
+![Z AI Hub terminal dashboard showing the selected next profile and service status](.github/assets/terminal.png)
 
-![Windows dashboard showing active and next profiles for Codex and Antigravity, with quota bars and reset times](.github/assets/desktop.png)
+## Install
 
-### Terminal · Linux and macOS
+Install the provider CLI you plan to use, `codex` and/or `agy`, and make sure it is on `PATH`. Download the latest platform archive from the successful [GitHub Actions build](https://github.com/zcop/zss-ai-hub/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess).
 
-Press **R** to switch to the next eligible profile. The optional Codex relay can switch automatically when a profile runs out of quota.
+### Linux
 
-![Z AI Hub terminal dashboard with the next Codex profile selected, relay status, and keyboard shortcuts](.github/assets/terminal.png)
+- CLI and TUI. Extract `zai`, then run `./zai` or install it in `~/.local/bin`.
+- Desktop. Keep `zai` and `zai-desktop` together, then run `./zai-desktop`.
 
-### Get started
+### macOS
 
-1. Install the provider CLI you use, `codex` or `agy`.
-2. Sign in to GitHub and open the latest successful [build](https://github.com/zcop/zss-ai-hub/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess). Under **Artifacts**, download your platform’s archive and extract both programs together.
-3. Open `zai-desktop.exe` on Windows or run `./zai` on Linux or macOS. Press **F2** for **Accounts** to sign in or import your current Codex login.
+Extract the archive, make the binaries executable with `chmod +x zai zai-desktop`, then run `./zai` for the CLI/TUI or `./zai-desktop` for the desktop preview.
+
+### Windows
+
+Keep `zai.exe` and `zai-desktop.exe` in the same folder. Run `zai.exe` from PowerShell or CMD, or open `zai-desktop.exe`.
+
+## Usage
+
+Initialize the local catalog, sign in, and inspect the first profile.
+
+```bash
+zai init
+zai login codex work
+zai accounts codex --check
+zai usage codex work
+```
+
+Run `zai --help` for the command list. Detailed login, switching, relay, proxy, diagnostics, and platform instructions belong in the [Z AI Hub Wiki](https://github.com/zcop/zss-ai-hub/wiki).
+
+Linux and macOS support shared Codex switching, scheduled monitoring, and the optional HTTPS relay. Windows supports the TUI, desktop profile management, and Antigravity switching. Native Windows Codex switching and the Codex relay are unavailable. The macOS desktop preview is unverified.
 
 [Z-SS](https://z-ss.com) · [Noncommercial redistribution license](LICENSE)
