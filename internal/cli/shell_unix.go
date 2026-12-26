@@ -55,7 +55,7 @@ func setupShellOnStart(ctx context.Context, m *manager.Manager) string {
 	case result.Changed:
 		notice = "ZAI linked to codex. Open a new terminal."
 	}
-	if agy := setupAGYShellOnStart(ctx); agy != "" {
+	if agy := setupAGYShellOnStart(ctx, m); agy != "" {
 		if notice != "" {
 			notice += "\n"
 		}

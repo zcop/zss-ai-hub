@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 	"zss.local/zai/internal/manager"
+	"zss.local/zai/internal/providers/codex"
 )
 
 const (
@@ -30,11 +31,20 @@ type agyShellStatus struct {
 	Changed   bool `json:"changed"`
 }
 
-func setupAGYShellOnStart(ctx context.Context) string {
+func setupAGYShellOnStart(ctx context.Context, m *manager.Manager) string {
 	if _, err := exec.LookPath("agy"); err != nil {
 		return ""
 	}
-	state, err := configureAGYShellFiles(ctx, defaultShell(), "enable")
+	name := defaultShell()
+	if name != "bash" && name != "zsh" {
+		return "AGY shell integration supports Bash and Zsh."
+	}
+	var state agyShellStatus
+	_, err := m.ConfigureShellIntegration(ctx, "shell.agy."+name+".enabled", true, true, func() error {
+		var editErr error
+		state, editErr = configureAGYShellFiles(ctx, name, "enable")
+		return editErr
+	})
 	if err != nil {
 		return "AGY shell setup failed. Check zai status agy-shell."
 	}
@@ -58,9 +68,31 @@ func agyShellCommand(ctx context.Context, command string, args []string, termina
 		}
 	}
 	name := defaultShell()
-	state, err := configureAGYShellFiles(ctx, name, command)
-	if err != nil {
-		return err
+	var state agyShellStatus
+	var err error
+	if command == "status" {
+		state, err = configureAGYShellFiles(ctx, name, command)
+		if err != nil {
+			return err
+		}
+	} else {
+		root, err := managerRoot()
+		if err != nil {
+			return err
+		}
+		m, err := manager.New(root, codex.Adapter{})
+		if err != nil {
+			return err
+		}
+		defer m.Close()
+		_, err = m.ConfigureShellIntegration(ctx, "shell.agy."+name+".enabled", false, command == "enable", func() error {
+			var editErr error
+			state, editErr = configureAGYShellFiles(ctx, name, command)
+			return editErr
+		})
+		if err != nil {
+			return err
+		}
 	}
 	if asJSON {
 		return json.NewEncoder(terminal.Out).Encode(map[string]any{"agy_shell": state})
@@ -125,19 +157,39 @@ func configureAGYShellFiles(ctx context.Context, name, command string) (agyShell
 	if err != nil {
 		return agyShellStatus{}, err
 	}
-	block := []byte(agyShellBlock(files[0].kind, launcher))
+	launchers := []string{launcher, "zai", quotedExecutable()}
+	seenLaunchers := make(map[string]struct{}, len(launchers))
+	uniqueLaunchers := launchers[:0]
+	for _, candidate := range launchers {
+		if candidate == "" {
+			continue
+		}
+		if _, exists := seenLaunchers[candidate]; exists {
+			continue
+		}
+		seenLaunchers[candidate] = struct{}{}
+		uniqueLaunchers = append(uniqueLaunchers, candidate)
+	}
 	var result agyShellStatus
 	for i := range files {
 		contents, info, err := readShellFile(files[i].path)
 		if err != nil {
 			return agyShellStatus{}, err
 		}
+		var installedBlock []byte
+		for _, candidate := range uniqueLaunchers {
+			block := []byte(agyShellBlock(files[i].kind, candidate))
+			if bytes.Contains(contents, block) {
+				installedBlock = block
+				break
+			}
+		}
 		if bytes.Contains(contents, []byte(agyBegin)) || bytes.Contains(contents, []byte(agyEnd)) {
-			if !bytes.Contains(contents, block) || bytes.Count(contents, []byte(agyBegin)) != 1 || bytes.Count(contents, []byte(agyEnd)) != 1 {
+			if installedBlock == nil || bytes.Count(contents, []byte(agyBegin)) != 1 || bytes.Count(contents, []byte(agyEnd)) != 1 {
 				return agyShellStatus{}, errors.New("edited or duplicate ZAI AGY markers, review the shell wrapper")
 			}
 		}
-		installed := bytes.Contains(contents, block)
+		installed := installedBlock != nil
 		if !installed && agyShellConflict.Match(contents) {
 			return agyShellStatus{}, errors.New("another AGY wrapper or alias exists in your shell startup file, review it before configuring ZAI")
 		}
@@ -149,9 +201,9 @@ func configureAGYShellFiles(ctx context.Context, name, command string) (agyShell
 		}
 		var updated []byte
 		if command == "enable" {
-			updated = append(bytes.Clone(contents), block...)
+			updated = append(bytes.Clone(contents), []byte(agyShellBlock(files[i].kind, launcher))...)
 		} else {
-			updated = bytes.Replace(contents, block, nil, 1)
+			updated = bytes.Replace(contents, installedBlock, nil, 1)
 		}
 		files[i].info = info
 		files[i].before = contents

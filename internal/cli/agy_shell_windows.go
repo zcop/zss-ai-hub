@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/sys/windows/registry"
 	"zss.local/zai/internal/manager"
+	"zss.local/zai/internal/providers/codex"
 )
 
 const (
@@ -28,11 +29,16 @@ type windowsAGYShellStatus struct {
 
 var errShellUnsupported = errors.New("Codex shell integration requires Linux, WSL or macOS")
 
-func setupShellOnStart(ctx context.Context, _ *manager.Manager) string {
+func setupShellOnStart(ctx context.Context, m *manager.Manager) string {
 	if _, err := exec.LookPath("agy.exe"); err != nil {
-		return errShellUnsupported.Error()
+		return ""
 	}
-	state, err := configureWindowsAGYShell(ctx, "enable")
+	var state windowsAGYShellStatus
+	_, err := m.ConfigureShellIntegration(ctx, "shell.agy.windows.enabled", true, true, func() error {
+		var editErr error
+		state, editErr = configureWindowsAGYShell(ctx, "enable")
+		return editErr
+	})
 	if err != nil {
 		return "AGY shell setup failed. Check zai status agy-shell."
 	}
@@ -56,9 +62,31 @@ func agyShellCommand(ctx context.Context, command string, args []string, termina
 	if len(args) != 0 {
 		return errors.New("usage: zai enable|disable|status agy-shell [--json]")
 	}
-	status, err := configureWindowsAGYShell(ctx, command)
-	if err != nil {
-		return err
+	var status windowsAGYShellStatus
+	var err error
+	if command == "status" {
+		status, err = configureWindowsAGYShell(ctx, command)
+		if err != nil {
+			return err
+		}
+	} else {
+		root, err := managerRoot()
+		if err != nil {
+			return err
+		}
+		m, err := manager.New(root, codex.Adapter{})
+		if err != nil {
+			return err
+		}
+		defer m.Close()
+		_, err = m.ConfigureShellIntegration(ctx, "shell.agy.windows.enabled", false, command == "enable", func() error {
+			var editErr error
+			status, editErr = configureWindowsAGYShell(ctx, command)
+			return editErr
+		})
+		if err != nil {
+			return err
+		}
 	}
 	if asJSON {
 		return json.NewEncoder(terminal.Out).Encode(map[string]any{"agy_shell": status})
