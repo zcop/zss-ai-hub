@@ -73,18 +73,29 @@ func (m *Manager) monitorWeeklyStart(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	report, err := m.startWeeklyWindows(ctx, true)
+	var firstFailure error
+	var ran bool
 	for _, result := range report.Results {
 		switch result.Outcome {
 		case "started":
-			return true, err
+			ran = true
 		case "failed", "unverified":
+			ran = true
 			if result.Account.Live != nil && result.Account.Live.ConsecutiveFailures > 0 {
-				return true, ErrUsageUnhealthy
+				if firstFailure == nil {
+					firstFailure = ErrUsageUnhealthy
+				}
+				continue
 			}
-			return true, errors.New("weekly window " + result.Reason)
+			if firstFailure == nil {
+				firstFailure = errors.New("weekly window " + result.Reason)
+			}
 		}
 	}
-	return false, err
+	if err != nil {
+		return ran, err
+	}
+	return ran, firstFailure
 }
 
 func (m *Manager) startWeeklyWindows(ctx context.Context, automatic bool) (WeeklyWindowReport, error) {
@@ -111,10 +122,9 @@ func (m *Manager) startWeeklyWindows(ctx context.Context, automatic bool) (Weekl
 			m.verifyWeeklyWindow(ctx, &result)
 		}
 		report.Results = append(report.Results, result)
-		// Give scheduled refreshes and failover checks priority between pings.
-		if automatic && result.Outcome != "skipped" {
-			break
-		}
+		// Automatic weekly starts intentionally visit every eligible profile.
+		// Each profile has its own hourly lease, so a reset on one subscription
+		// cannot leave the rest of the pool without a weekly reset timestamp.
 	}
 	return report, ctx.Err()
 }
