@@ -13,11 +13,17 @@ import (
 
 func prepare(cmd *exec.Cmd, home string) {
 	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = os.Getenv("WINDIR")
+	}
 	cmd.Env = []string{"HOME=" + home, "USERPROFILE=" + home,
 		"APPDATA=" + filepath.Join(home, "AppData", "Roaming"),
 		"LOCALAPPDATA=" + filepath.Join(home, "AppData", "Local"),
 		"PATH=" + filepath.Join(root, "System32") + ";" + root,
-		"SystemRoot=" + root, "TEMP=" + filepath.Join(home, ".tmp"), "TMP=" + filepath.Join(home, ".tmp")}
+		"SystemRoot=" + root, "WINDIR=" + root,
+		"COMSPEC=" + filepath.Join(root, "System32", "cmd.exe"),
+		"PATHEXT=.COM;.EXE;.BAT;.CMD",
+		"TEMP=" + filepath.Join(home, ".tmp"), "TMP=" + filepath.Join(home, ".tmp")}
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED, HideWindow: true}
 }
 
