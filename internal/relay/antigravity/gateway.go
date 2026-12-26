@@ -349,11 +349,39 @@ func (g *GeminiGateway) run(session *gatewaySession, request GeminiRequest) {
 		}
 		result, err := g.Backend.RunGeminiTurn(session.ctx, request, sink)
 		if err != nil {
-			g.emit(session, worker.Event{Kind: "error"})
+			g.emit(session, worker.Event{Kind: "error", Text: gatewayWorkerError(err)})
 			return
 		}
 		g.emit(session, worker.Event{Kind: "result", Conversation: result.Conversation, Text: g.finalText(session, result.Response), Status: "SUCCESS"})
 	}()
+}
+
+func gatewayWorkerError(err error) string {
+	if err == nil {
+		return "The Antigravity worker could not complete this turn."
+	}
+	var turnErr *worker.TurnError
+	if errors.As(err, &turnErr) {
+		return turnErr.Error()
+	}
+	switch {
+	case errors.Is(err, worker.ErrQuotaRejected):
+		return "Antigravity quota rejected this turn. Check usage in ZAI before retrying."
+	case errors.Is(err, manager.ErrWorkerLoginRequired):
+		return "Re-login required. Sign in again in ZAI before retrying."
+	case errors.Is(err, manager.ErrWorkerVerificationRequired):
+		return "Google verification required. Verify the account and refresh it in ZAI before retrying."
+	case errors.Is(err, manager.ErrWorkerFamilyHeld):
+		return "This Antigravity model family is on hold. Choose another profile or model in ZAI."
+	case errors.Is(err, manager.ErrWorkerTurnPending):
+		return "A previous Antigravity turn needs acknowledgement. Use //zai acknowledge after reviewing the conversation."
+	case errors.Is(err, worker.ErrWorkerStart):
+		return "Could not start the Antigravity worker. Check the CLI and workspace."
+	case errors.Is(err, worker.ErrHistory):
+		return "This Antigravity conversation is unavailable in the selected profile. Switch back or start a new chat."
+	default:
+		return "The Antigravity worker could not complete this turn."
+	}
 }
 
 func (g *GeminiGateway) finalText(session *gatewaySession, reply string) string {
@@ -439,7 +467,14 @@ func (g *GeminiGateway) stream(w http.ResponseWriter, r *http.Request, id string
 				return
 			}
 			if event.Kind == "error" {
-				_ = out.Error("The AGY worker could not complete this turn.")
+				message := event.Text
+				if message == "" {
+					message = gatewayWorkerError(nil)
+				}
+				// A Gemini error chunk makes the native frontend create a
+				// second plain-text recovery turn. A final text candidate keeps
+				// the failure visible without replaying a worker turn.
+				_ = out.Event(worker.Event{Kind: "result", Text: "[ZAI] " + message}, true)
 				g.finish(id, session)
 				return
 			}

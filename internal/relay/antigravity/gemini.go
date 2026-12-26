@@ -252,18 +252,26 @@ func unwrapUserRequest(text string) (string, bool) {
 // GeminiStream starts an SSE response and returns a writer for normalized
 // worker events. It never writes credentials or provider-private fields.
 type GeminiStream struct {
-	w      http.ResponseWriter
-	flush  http.Flusher
-	closed bool
+	w       http.ResponseWriter
+	flush   http.Flusher
+	started bool
+	closed  bool
 }
 
 func NewGeminiStream(w http.ResponseWriter) *GeminiStream {
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
 	flush, _ := w.(http.Flusher)
 	return &GeminiStream{w: w, flush: flush}
+}
+
+func (s *GeminiStream) begin() {
+	if s.started {
+		return
+	}
+	s.w.Header().Set("Content-Type", "text/event-stream")
+	s.w.Header().Set("Cache-Control", "no-cache")
+	s.w.Header().Set("Connection", "keep-alive")
+	s.w.WriteHeader(http.StatusOK)
+	s.started = true
 }
 
 // Event writes one normalized worker event in the shape consumed by native
@@ -316,6 +324,7 @@ func (s *GeminiStream) KeepAlive() error {
 	if s.closed {
 		return errors.New("AGY stream is closed")
 	}
+	s.begin()
 	if _, err := io.WriteString(s.w, ": keepalive\n\n"); err != nil {
 		return err
 	}
@@ -326,6 +335,7 @@ func (s *GeminiStream) KeepAlive() error {
 }
 
 func (s *GeminiStream) write(value any) error {
+	s.begin()
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err
