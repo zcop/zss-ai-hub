@@ -207,7 +207,7 @@ func (p nativeAccount) roleLabel() string {
 }
 
 func (p nativeAccount) checked(now time.Time) string {
-	if p.Live == nil || p.Live.CheckedAt.IsZero() {
+	if !p.Enabled || p.Live == nil || p.Live.CheckedAt.IsZero() {
 		return "—"
 	}
 	age := now.Sub(p.Live.CheckedAt)

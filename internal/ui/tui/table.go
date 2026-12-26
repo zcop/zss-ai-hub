@@ -114,7 +114,7 @@ func (d *dashboard) tableRow(l layout, p manager.Profile, selected, next bool, n
 		value := "-"
 		switch col.key {
 		case "checked":
-			if p.Live != nil && !p.Live.CheckedAt.IsZero() && !p.Live.CheckedAt.After(now) {
+			if p.Enabled && p.Live != nil && !p.Live.CheckedAt.IsZero() && !p.Live.CheckedAt.After(now) {
 				value = interval(now.Sub(p.Live.CheckedAt))
 			}
 		case "5h reset":

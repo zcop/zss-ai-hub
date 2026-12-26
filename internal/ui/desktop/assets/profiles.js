@@ -31,7 +31,7 @@ function valueFor(p) {
     case "reset":
       return Date.parse(reading(p, "short")?.reset_at) || null;
     case "checked":
-      return Date.parse(p.live?.checked_at) || null;
+      return p.enabled ? Date.parse(p.live?.checked_at) || null : null;
     case "credits":
       return p.cached ? null : p.quota?.reset_credits;
     case "plan":
@@ -80,7 +80,7 @@ function profileRow(p) {
   const a = reading(p, "short"),
     b = reading(p, "weekly");
   const plan = p.quota?.plan ? esc(title(p.quota.plan)) : "—";
-  const checked = p.live?.checked_at;
+  const checked = p.enabled ? p.live?.checked_at : null;
   const quota = p.cached
     ? '<td class="cached" colspan="2">Cached</td>'
     : `<td class="short-left">${meter(a, "short")}</td><td class="weekly-left">${meter(b, "weekly")}</td>`;
