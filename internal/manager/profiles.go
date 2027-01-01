@@ -15,8 +15,8 @@ import (
 	"zss.local/zai/internal/manager/provider"
 )
 
-var profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-var errProfileName = errors.New("profile names must start with a lowercase letter or digit and contain at most 64 lowercase letters, digits, hyphens, or underscores")
+var profileName = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9_-]{0,63}|[a-z0-9][a-z0-9._+-]{0,63}@[a-z0-9][a-z0-9.-]{0,62})$`)
+var errProfileName = errors.New("profile names must start with a lowercase letter or digit and contain at most 64 lowercase letters, digits, hyphens, or underscores (or a valid email address)")
 
 // An omitted selector uses the command's default. An explicit @ must never
 // fall back to the active profile, a due check, or a similarly named login.
@@ -27,7 +27,7 @@ func splitProfileRef(ref string) (name, id string, err error) {
 		}
 		return "", value, nil
 	}
-	if ref != "" && !profileName.MatchString(ref) {
+	if ref != "" && (!profileName.MatchString(ref) || strings.Contains(ref, "..") || strings.HasSuffix(ref, ".")) {
 		return "", "", errProfileName
 	}
 	return ref, "", nil

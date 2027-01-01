@@ -3,11 +3,13 @@ package antigravity
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 
 	"zss.local/zai/internal/manager/provider"
+	"zss.local/zai/internal/providers/antigravity/failure"
 	"zss.local/zai/internal/providers/antigravity/worker"
 )
 
@@ -35,9 +37,15 @@ func (a Adapter) Login(ctx context.Context, home string, noBrowser bool, t provi
 	if noBrowser {
 		args = append(args, "--no-browser")
 	}
+	var diagnostics failure.Diagnostics
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = scratch
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = t.In, t.Out, t.Err
+	cmd.Stdin, cmd.Stdout = t.In, t.Out
+	if t.Err != nil {
+		cmd.Stderr = io.MultiWriter(t.Err, &diagnostics)
+	} else {
+		cmd.Stderr = &diagnostics
+	}
 	cmd.Env = privateEnvironment(scratch)
 	for _, key := range []string{"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR"} {
 		if value := os.Getenv(key); value != "" {
@@ -47,6 +55,9 @@ func (a Adapter) Login(ctx context.Context, home string, noBrowser bool, t provi
 	if err = cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if diagnostics.Info().Health == "ineligible" {
+			return errors.New("Google account is not eligible for Antigravity in its current location")
 		}
 		return errors.New("Antigravity sign-in did not complete")
 	}

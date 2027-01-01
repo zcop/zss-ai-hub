@@ -116,7 +116,11 @@ func (ui *nativeUI) search(gtx layout.Context) layout.Dimensions {
 	if len(ui.data.Accounts) == 0 {
 		return layout.Dimensions{}
 	}
-	width := min(gtx.Dp(235), gtx.Constraints.Max.X)
+	maxWidth := gtx.Dp(235)
+	if gtx.Constraints.Max.X < gtx.Dp(820) {
+		maxWidth = gtx.Dp(170)
+	}
+	width := min(maxWidth, gtx.Constraints.Max.X)
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = width, width
 	edge := ui.line
 	if gtx.Focused(&ui.filter) {

@@ -61,10 +61,23 @@ func (ui *nativeUI) profileList(gtx layout.Context) layout.Dimensions {
 			}
 			bg := ui.surface
 			selected := ui.selected == p.ref()
+			highlighted := button.Hovered() || gtx.Focused(button)
 			switch {
+			case p.Active && selected:
+				bg = rgb(0x1f392a)
+			case p.Active && highlighted:
+				bg = rgb(0x1c3225)
+			case p.Active:
+				bg = ui.activeFill
+			case p.Next && selected:
+				bg = rgb(0x1f2f49)
+			case p.Next && highlighted:
+				bg = rgb(0x1c2a40)
+			case p.Next:
+				bg = ui.nextFill
 			case selected:
 				bg = ui.selectedFill
-			case button.Hovered() || gtx.Focused(button):
+			case highlighted:
 				bg = ui.hover
 			}
 			dims := ui.strip(gtx, bg, ui.rule, padded(14, 9, func(gtx layout.Context) layout.Dimensions {
@@ -75,8 +88,11 @@ func (ui *nativeUI) profileList(gtx layout.Context) layout.Dimensions {
 				})
 			}))
 			if selected || gtx.Focused(button) {
-				accent := ui.green
-				if gtx.Focused(button) {
+				accent := ui.muted
+				switch {
+				case p.Active:
+					accent = ui.green
+				case p.Next || gtx.Focused(button):
 					accent = ui.blue
 				}
 				fillRect(gtx, image.Rect(0, 0, gtx.Dp(3), dims.Size.Y-1), 0, accent)
@@ -122,17 +138,10 @@ func (ui *nativeUI) columns(gtx layout.Context, p *nativeAccount) layout.Dimensi
 			gtx.Constraints.Min.X = 0
 			return ui.strong(p.Name, 14, nameColor)(gtx)
 		}))
-		if p.Next && !compact {
+		if p.Next {
 			parts = append(parts, layout.Rigid(ui.badge("Next", ui.blue, rgb(0x253247))))
 		}
 		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(5)}.Layout(gtx, parts...)
-	}
-	role := ui.label(p.roleLabel(), 13, ui.muted)
-	if p.Active {
-		role = ui.badge("Active", ui.green, rgb(0x23432e))
-	} else if compact && p.Next {
-		// Leave room for the profile name alongside its provider and star.
-		role = ui.badge("Next", ui.blue, rgb(0x253247))
 	}
 	health := p.healthLabel(gtx.Now)
 	if p.Provider == "antigravity" && p.Enabled {
@@ -148,12 +157,11 @@ func (ui *nativeUI) columns(gtx layout.Context, p *nativeAccount) layout.Dimensi
 		}
 	}
 	tone := ui.healthTone(*p, health)
-	columns := []layout.FlexChild{cell(1.65, "Profile", layout.W, name)}
+	columns := []layout.FlexChild{cell(1.65, "Name", layout.W, name)}
 	if !compact {
 		columns = append(columns, cell(1.22, "Provider", layout.W, provider))
 	}
 	columns = append(columns,
-		cell(.84, "Role", layout.Center, role),
 		cell(1.21, "Health", layout.W, row(7, ui.dot(tone), ui.label(health, 13, tone))),
 		cell(1.2, "5h left", layout.Center, ui.meter(short, ui.green, hideQuota)),
 		cell(1.2, "Weekly left", layout.Center, ui.meter(weekly, ui.blue, hideQuota)),
@@ -294,7 +302,7 @@ func (ui *nativeUI) detailsPanel(gtx layout.Context) layout.Dimensions {
 					layout.Rigid(ui.label(detail, 12, ui.muted)),
 				)
 			}),
-			layout.Rigid(ui.button(&ui.check, ui.icons.usage, "Check usage", false, available && p.Enabled)),
+			layout.Rigid(ui.button(&ui.check, ui.icons.usage, "Sync usage", false, available && p.Enabled)),
 			layout.Rigid(ui.button(&ui.next, ui.icons.swap, "Switch to next", true, available && next != nil)),
 		)
 	}))

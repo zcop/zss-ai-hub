@@ -68,6 +68,7 @@ func (a Adapter) probe(ctx context.Context, home string, expected []byte, args .
 
 func privateEnvironment(home string) []string {
 	env := []string{"HOME=" + home, "LANG=C.UTF-8", "DBUS_SESSION_BUS_ADDRESS=disabled:",
+		"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1",
 		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"),
 		"XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache")}
 	if runtime.GOOS == "windows" {

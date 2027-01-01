@@ -5,7 +5,7 @@ let scope = "all",
   section = "",
   rows = [];
 const columns = [
-  ["name", "Profile"],
+  ["name", "Name"],
   ["provider", "Provider"],
   ["rank", "Role"],
   ["label", "Health"],

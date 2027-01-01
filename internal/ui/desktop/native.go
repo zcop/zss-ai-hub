@@ -22,6 +22,7 @@ func runDesktop(ctx context.Context, cli string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ui := newNativeUI(ctx, cli)
+	ui.syncOnStart = true
 	w := new(app.Window)
 	w.Option(app.Title("Z AI Hub"), app.Size(1180, 760), app.MinSize(720, 460))
 	ui.invalidate = w.Invalidate

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -47,6 +48,25 @@ const (
 	managerGeminiReapInterval = time.Minute
 )
 
+// gatewayModelAliases maps model names substituted by Antigravity's gateway-mode
+// model resolver back to the native model names that the installed agy CLI
+// actually recognizes. When AGY_LLM_GATEWAY_URL is set, agy's client retires
+// preview aliases (e.g. "Gemini Helium (Medium)") and substitutes them with
+// names like "Gemini 3.1 Pro", which the native worker rejects as unknown.
+// Map them back so the turn reaches a model agy can run.
+var gatewayModelAliases = map[string]string{
+	"Gemini 3.1 Pro": "Gemini Helium (Medium)",
+}
+
+// normalizeGatewayModel returns a gateway-substituted model name mapped back
+// to a native agy model. Unknown names pass through unchanged.
+func normalizeGatewayModel(model string) string {
+	if mapped, ok := gatewayModelAliases[model]; ok {
+		return mapped
+	}
+	return model
+}
+
 func NewManagerGeminiBackend(selector Selector, workspace string) *ManagerGeminiBackend {
 	b := &ManagerGeminiBackend{
 		Selector:    selector,
@@ -83,10 +103,10 @@ func (b *ManagerGeminiBackend) RunGeminiTurn(ctx context.Context, request Gemini
 				return worker.Result{}, lookupErr
 			}
 		}
-		turns = newWorkerTurns(ctx, b.Selector, b.Workspace, request.Model, backendConversation, request.Conversation, true)
+		turns = newWorkerTurns(ctx, b.Selector, b.Workspace, normalizeGatewayModel(request.Model), backendConversation, request.Conversation, true)
 		b.sessions[request.Conversation] = turns
 	}
-	turns.model = request.Model
+	turns.model = normalizeGatewayModel(request.Model)
 	turns.active.Add(1)
 	turns.lastUsed.Store(time.Now().UTC().UnixNano())
 	b.mu.Unlock()
@@ -233,6 +253,7 @@ func ServeGeminiGateway(ctx context.Context, listener net.Listener, backend Gemi
 }
 
 type gatewayDecision struct {
+	kind      string
 	answer    chan string
 	cancel    chan struct{}
 	callID    string
@@ -293,6 +314,33 @@ func (g *GeminiGateway) Close() {
 }
 
 func (g *GeminiGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// AGY's gateway-mode model discovery performs a GET on /v1/models. Serve
+	// the models that this relay can actually run so the frontend advertises
+	// and selects them instead of falling back to the built-in catalog, which
+	// retires preview aliases like "Gemini Helium (High)" into "Gemini 3.1 Pro".
+	if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+		if g.Token != "" && !g.authorized(r) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		type modelEntry struct {
+			ID      string `json:"id"`
+			Object  string `json:"object"`
+			Created int64  `json:"created"`
+			OwnedBy string `json:"owned_by"`
+		}
+		models := []string{
+			"gemini-helium-high", "gemini-helium-xhigh", "gemini-helium-medium", "gemini-helium-low",
+			"gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low",
+		}
+		entries := make([]modelEntry, 0, len(models))
+		for _, id := range models {
+			entries = append(entries, modelEntry{ID: id, Object: "model", Created: 0, OwnedBy: "google"})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": entries})
+		return
+	}
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
@@ -320,7 +368,7 @@ func (g *GeminiGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if request.Answer != "" {
+	if request.Answer != "" || request.CancelDecision {
 		g.answer(w, r, request)
 		return
 	}
@@ -365,7 +413,7 @@ func (g *GeminiGateway) run(session *gatewaySession, request GeminiRequest) {
 				}
 				return "", nil
 			}
-			decision := &gatewayDecision{answer: make(chan string, 1), cancel: make(chan struct{})}
+			decision := &gatewayDecision{kind: event.Kind, answer: make(chan string, 1), cancel: make(chan struct{})}
 			decision.callID = uuid.NewString()
 			callUUID, _ := uuid.Parse(decision.callID)
 			decision.signature = base64.StdEncoding.EncodeToString(callUUID[:])
@@ -513,14 +561,51 @@ func (g *GeminiGateway) answer(w http.ResponseWriter, r *http.Request, request G
 		http.Error(w, "AGY decision is no longer pending", http.StatusConflict)
 		return
 	}
+	if request.CancelDecision {
+		if decision.kind == "permission" {
+			select {
+			case decision.answer <- "reject_once":
+			case <-r.Context().Done():
+				decision.answered.Store(false)
+				http.Error(w, "AGY request cancelled", http.StatusRequestTimeout)
+				return
+			}
+			g.stream(w, r, request.Conversation, session)
+			return
+		}
+		decision.once.Do(func() { close(decision.cancel) })
+		g.stream(w, r, request.Conversation, session)
+		return
+	}
+	answer := request.Answer
+	if decision.kind == "permission" {
+		answer = normalizePermissionAnswer(answer)
+	}
 	select {
-	case decision.answer <- request.Answer:
+	case decision.answer <- answer:
 	case <-r.Context().Done():
 		decision.answered.Store(false)
 		http.Error(w, "AGY request cancelled", http.StatusRequestTimeout)
 		return
 	}
 	g.stream(w, r, request.Conversation, session)
+}
+
+func normalizePermissionAnswer(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	switch s {
+	case "allow_once", "allow once", "1":
+		return "allow_once"
+	case "reject_once", "deny", "2":
+		return "reject_once"
+	}
+	if strings.Contains(s, "reject_once") || strings.Contains(s, "deny") || strings.Contains(s, "skip") {
+		return "reject_once"
+	}
+	if strings.Contains(s, "allow_once") || strings.Contains(s, "allow once") {
+		return "allow_once"
+	}
+	return "reject_once"
 }
 
 func (g *GeminiGateway) stream(w http.ResponseWriter, r *http.Request, id string, session *gatewaySession) {

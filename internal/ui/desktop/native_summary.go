@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 
 	"gioui.org/layout"
@@ -28,9 +29,31 @@ func (ui *nativeUI) providerCard(p providerSummary) layout.Widget {
 			}
 			counts = append(counts, ui.label(fmt.Sprintf("%d %s", p.problems, noun), 13, ui.red))
 		}
+		swatch := func(fill, border color.NRGBA, label string) layout.Widget {
+			return row(5,
+				func(gtx layout.Context) layout.Dimensions {
+					size := image.Pt(gtx.Dp(12), gtx.Dp(12))
+					bounds := image.Rectangle{Max: size}
+					fillRect(gtx, bounds, gtx.Dp(3), border)
+					fillRect(gtx, bounds.Inset(1), gtx.Dp(2), fill)
+					return layout.Dimensions{Size: size}
+				},
+				ui.label(label, 12, ui.muted),
+			)
+		}
+		legend := row(10,
+			swatch(ui.activeFill, ui.green, "Active"),
+			swatch(ui.nextFill, ui.blue, "Next"),
+		)
+		right := func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical, Alignment: layout.End, Gap: gtx.Dp(4)}.Layout(gtx,
+				layout.Rigid(row(12, counts...)),
+				layout.Rigid(legend),
+			)
+		}
 		header := func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(8)}.Layout(gtx,
-				layout.Rigid(title), layout.Flexed(1, align(layout.E, row(12, counts...))))
+			return layout.Flex{Alignment: layout.Start, Gap: gtx.Dp(8)}.Layout(gtx,
+				layout.Rigid(title), layout.Flexed(1, align(layout.E, right)))
 		}
 		member := func(label, name string, tone color.NRGBA) layout.Widget {
 			if name == "None" {

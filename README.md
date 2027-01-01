@@ -48,6 +48,16 @@ zai accounts codex --check
 zai usage codex work
 ```
 
+On Windows, ZAI can optionally wrap the native `agy` command so ordinary `agy` invocations route through ZAI's local Antigravity gateway and profile management:
+
+```bash
+zai status agy-shell
+zai enable agy-shell
+zai disable agy-shell
+```
+
+Use `enable` when you want `agy` to use ZAI-managed profiles and switching; use `disable` when you want `agy` to call the native Antigravity CLI directly. Open a new PowerShell or CMD window after changing this setting.
+
 Run `zai --help` for the command list. Detailed login, switching, relay, proxy, diagnostics, and platform instructions belong in the [Z AI Hub Wiki](https://github.com/zcop/zss-ai-hub/wiki).
 
 Linux and macOS support shared Codex switching, scheduled monitoring, and the optional HTTPS relay. Windows supports the TUI, desktop profile management, and Antigravity switching. Native Windows Codex switching and the Codex relay are unavailable. The macOS desktop preview is unverified.

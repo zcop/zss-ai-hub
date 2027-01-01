@@ -41,7 +41,7 @@ Usage: zai [command]
   enable|disable <codex|agy> <profile|@id> --priority [--json]
       Prefer marked profiles at the next switch. The current strategy ranks
       eligible marked profiles first, then falls back to other standbys.
-  login agy <profile> [--no-browser] [--share-history] [--json]
+  login agy [profile] [--no-browser] [--share-history] [--json]
   relogin agy <profile|@id> [--no-browser] [--json]
   import agy <profile> --home <saved/.gemini> [--share-history] [--json]
       --share-history gives this worker read/write access to your real AGY chats.

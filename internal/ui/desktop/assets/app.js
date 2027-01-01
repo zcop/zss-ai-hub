@@ -7,7 +7,7 @@ function notice(text, delay = 4500) {
 const messages = {
   snapshot: "Cannot read the catalog. Run zai doctor to check the installation.",
   history: "Cannot load switch history. Check the local catalog with zai doctor.",
-  check: "Check interrupted. Confirm the profile is enabled and no other check is running.",
+  check: "Sync interrupted. Confirm the profile is enabled and no other sync is running.",
   interval: "Could not save the monitor interval. Reopen the profile and try again.",
   "clear-hold": "Could not clear the hold. Check whether the profile is still enabled.",
   next: "The switch could not be completed. Check the current candidate and refresh usage.",
@@ -79,7 +79,7 @@ async function work(fn) {
 }
 async function change(action, fields) {
   if (dialog.open) $("#failure").textContent = "Working…";
-  else notice(action === "check" ? "Checking usage…" : "Updating…", 0);
+  else notice(action === "check" ? "Syncing usage…" : "Updating…", 0);
   try {
     if (fields.id || action === "policy") {
       const origin = fields.id ? data.accounts.find((p) => p.id === fields.id) : current();
@@ -97,7 +97,7 @@ async function change(action, fields) {
       const checked = data.accounts.find((p) => p.id === fields.id);
       notice(
         checked
-          ? `Checked ${providerName(checked)} / ${checked.name} · ${health(checked)}`
+          ? `Synced ${providerName(checked)} / ${checked.name} · ${health(checked)}`
           : "Profile unavailable. Reload the profile list.",
       );
     }

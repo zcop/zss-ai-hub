@@ -38,8 +38,9 @@ func (a accountRequest) arguments() []string {
 		return (action{Action: a.kind, Provider: a.provider}).arguments()
 	}
 	add := a.kind == "login" || a.kind == "import"
+	optionalAGYLogin := a.kind == "login" && a.provider == "antigravity"
 	if add {
-		if !validName.MatchString(a.name) || a.id != "" {
+		if a.id != "" || (a.name != "" || !optionalAGYLogin) && (!validName.MatchString(a.name) || strings.Contains(a.name, "..") || strings.HasSuffix(a.name, ".")) {
 			return nil
 		}
 	} else if !validID.MatchString(a.id) {
@@ -52,15 +53,19 @@ func (a accountRequest) arguments() []string {
 	var args []string
 	switch a.kind {
 	case "login", "relogin":
-		ref := a.name
-		if a.kind == "relogin" {
-			// Windows lacks Codex credential locking.
-			if !agy && !a.switchSupported {
-				return nil
+		if a.kind == "login" && agy && a.name == "" {
+			args = []string{a.kind, a.provider}
+		} else {
+			ref := a.name
+			if a.kind == "relogin" {
+				// Windows lacks Codex credential locking.
+				if !agy && !a.switchSupported {
+					return nil
+				}
+				ref = "@" + a.id
 			}
-			ref = "@" + a.id
+			args = []string{a.kind, a.provider, ref}
 		}
-		args = []string{a.kind, a.provider, ref}
 		switch {
 		case a.method == "browser":
 		case a.method == "device" && !agy:
@@ -123,6 +128,10 @@ func (a accountRequest) failure(err error) string {
 		return "Sign-in timed out. Start a new sign-in."
 	case a.interactive() && errors.Is(err, errNoSignInTerminal):
 		return "Could not open a sign-in terminal. Launch ZAI Desktop from a terminal and try again."
+	case a.interactive() && errors.Is(err, errProfileExists):
+		return "That profile name is already in use. Removed profiles still reserve their names — choose another name or restore it."
+	case a.interactive() && errors.Is(err, errAccountIneligible):
+		return "This Google account is not eligible for Antigravity in its current location."
 	case a.kind == "relogin" && a.provider == "codex":
 		return "Use the original Codex account and check the assigned network route before retrying."
 	case a.kind == "relogin":
@@ -140,13 +149,13 @@ func (a accountRequest) failure(err error) string {
 	case a.kind == "import":
 		return "Check that the Codex home has a file-based login that hasn’t already been imported."
 	case a.kind == "switch" || a.kind == "next":
-		return "The profile may no longer be ready. Refresh and check usage before switching."
+		return "The profile may no longer be ready. Refresh and sync usage before switching."
 	case a.kind == "start-weekly" && errors.Is(err, context.Canceled):
-		return "Weekly starts stopped. Some pings may have been sent. Check usage before retrying."
+		return "Weekly starts stopped. Some pings may have been sent. Sync usage before retrying."
 	case a.kind == "start-weekly":
 		return "Could not start weekly windows. Check the Codex installation and try again."
 	case a.kind == "check":
-		return "Could not check usage. Check the provider connection and try again."
+		return "Could not sync usage. Check the provider connection and try again."
 	case a.kind == "rename":
 		return "Try another name. Removed profiles still reserve their names."
 	default:
@@ -155,6 +164,8 @@ func (a accountRequest) failure(err error) string {
 }
 
 var errNoSignInTerminal = errors.New("sign-in terminal unavailable")
+var errProfileExists = errors.New("profile already exists")
+var errAccountIneligible = errors.New("account ineligible for Antigravity")
 
 func weeklySummary(raw []byte) (string, error) {
 	var report struct {
@@ -258,6 +269,9 @@ func (ui *nativeUI) submitAccount(a accountRequest) {
 				}
 				if a.kind != "remove" {
 					update.focus = profileRef{a.provider, result.Account.ID}
+				}
+				if a.kind == "login" || a.kind == "relogin" || a.kind == "import" {
+					update.autoCheck = profileRef{a.provider, result.Account.ID}
 				}
 			}
 		}

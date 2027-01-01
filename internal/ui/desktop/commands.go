@@ -35,7 +35,7 @@ type action struct {
 }
 
 var (
-	validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	validName = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9_-]{0,63}|[a-z0-9][a-z0-9._+-]{0,63}@[a-z0-9][a-z0-9.-]{0,62})$`)
 	validID   = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 )
 

@@ -280,7 +280,7 @@ function request(action, el) {
           ["Select profile", "↑ ↓"],
           ["Review activation", "Enter"],
           ["Switch to next", "R"],
-          ["Check usage", "U"],
+          ["Sync usage", "U"],
           ["Toggle details", "."],
           ["Show quota pools", "V"],
           ["Show check results", "!"],

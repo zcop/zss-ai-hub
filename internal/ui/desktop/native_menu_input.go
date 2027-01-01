@@ -87,7 +87,7 @@ func (ui *nativeUI) addProfileChoices(m *accountMenu, p *nativeAccount) {
 		case p.CooldownUntil != nil && p.CooldownUntil.After(time.Now()):
 			activate = "On hold"
 		case p.Health != "ready" && p.Label != "ready":
-			activate = "Check usage first"
+			activate = "Sync usage first"
 		}
 	}
 	if ui.data.nextFor(p.Provider) == nil {
@@ -101,7 +101,7 @@ func (ui *nativeUI) addProfileChoices(m *accountMenu, p *nativeAccount) {
 	}
 	if m.anchor != nil {
 		ui.addPriority(m, p)
-		m.add("check", "Check usage", "", ui.icons.usage, hold)
+		m.add("check", "Sync usage", "", ui.icons.usage, hold)
 		m.add("switch", "Activate", "A", ui.icons.activate, activate)
 	}
 	m.add("relogin", "Re-login", "Shift+J", ui.icons.key, relogin)

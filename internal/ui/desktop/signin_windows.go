@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -15,7 +16,7 @@ import (
 // Run the installed CLI directly. Its private console handles provider
 // prompts, including device codes and pasted answers. Only JSON reaches Gio.
 func signInCommand(ctx context.Context, executable string, args []string) ([]byte, error) {
-	if len(args) < 3 || (args[0] != "login" && args[0] != "relogin") {
+	if len(args) < 2 || (args[0] != "login" && args[0] != "relogin") || (args[0] == "relogin" && len(args) < 3) {
 		return nil, errors.New("invalid sign-in command")
 	}
 	parent := ctx
@@ -38,8 +39,9 @@ func signInCommand(ctx context.Context, executable string, args []string) ([]byt
 	cmd := exec.CommandContext(ctx, executable, append(args, "--json")...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE}
 	cmd.Env = append(cmd.Environ(), "ZAI_DESKTOP_SIGNIN=1")
-	var stdout output
+	var stdout, stderr output
 	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
 	control, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, errors.New("could not create sign-in console")
@@ -73,6 +75,13 @@ func signInCommand(ctx context.Context, executable string, args []string) ([]byt
 		return nil, ctx.Err()
 	}
 	if waitErr != nil || !json.Valid(stdout.data.Bytes()) {
+		msg := stderr.data.String()
+		if strings.Contains(msg, "profile ") && strings.Contains(msg, "already exists") {
+			return nil, errProfileExists
+		}
+		if strings.Contains(strings.ToLower(msg), "not eligible for antigravity") {
+			return nil, errAccountIneligible
+		}
 		return nil, errors.New("sign-in did not complete")
 	}
 	return stdout.data.Bytes(), nil

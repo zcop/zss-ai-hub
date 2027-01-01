@@ -12,7 +12,7 @@ import (
 // Only the Windows desktop starts an interactive sign-in with a control pipe
 // on stdin. The provider gets the new console. Stdout stays reserved for JSON.
 func signInCommand(ctx context.Context, command string, args []string, terminal manager.Terminal) error {
-	if os.Getenv("ZAI_DESKTOP_SIGNIN") != "1" || len(args) < 3 || args[len(args)-1] != "--json" {
+	if os.Getenv("ZAI_DESKTOP_SIGNIN") != "1" || len(args) < 2 || args[len(args)-1] != "--json" {
 		return providerCommand(ctx, command, args, terminal)
 	}
 	os.Unsetenv("ZAI_DESKTOP_SIGNIN")

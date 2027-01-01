@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"gioui.org/io/event"
@@ -64,7 +65,9 @@ type nativeUI struct {
 	clearFilter          widget.Clickable
 	rows                 map[profileRef]*widget.Clickable
 	list                 widget.List
-	refresh, next, check widget.Clickable
+	refresh, syncAll, next, check widget.Clickable
+	syncOnStart                   bool
+	syncProgress                  chan dashboardUpdate
 	proxyOpen            widget.Clickable
 	paths                providerPaths
 	accounts             accountControls
@@ -80,9 +83,11 @@ type dashboardUpdate struct {
 	data                 nativeWindowSnapshot
 	proxy                *nativeProxySnapshot
 	err                  error
+	busy, notice         string
 	weekly, startup      string
 	priorityNotice       string
 	focus                profileRef
+	autoCheck            profileRef
 	accountAction, saved bool
 }
 
@@ -121,9 +126,10 @@ func (ui *nativeUI) initialize() {
 func newNativeUI(ctx context.Context, cli string) *nativeUI {
 	ui := &nativeUI{
 		ctx: ctx, nativeStyle: newNativeStyle(),
-		run:    func(ctx context.Context, args []string) ([]byte, error) { return command(ctx, cli, args) },
-		rows:   make(map[profileRef]*widget.Clickable),
-		result: make(chan dashboardUpdate, 1),
+		run:          func(ctx context.Context, args []string) ([]byte, error) { return command(ctx, cli, args) },
+		rows:         make(map[profileRef]*widget.Clickable),
+		result:       make(chan dashboardUpdate, 1),
+		syncProgress: make(chan dashboardUpdate, 1),
 	}
 	ui.list.Axis = layout.Vertical
 	ui.filter.SingleLine = true
@@ -149,7 +155,7 @@ func (ui *nativeUI) start(a action) {
 	case "snapshot":
 		ui.busy = "Refreshing…"
 	case "check":
-		ui.busy = "Checking usage…"
+		ui.busy = "Syncing usage…"
 	case "next":
 		ui.busy = "Switching…"
 	case "proxy-overview":
@@ -193,16 +199,139 @@ func (ui *nativeUI) start(a action) {
 	}()
 }
 
+func syncBusyLabel(done, total int) string {
+	if total <= 1 {
+		return "Syncing usage…"
+	}
+	return fmt.Sprintf("Syncing usage (%d/%d)…", done, total)
+}
+
+func syncedNotice(count int) string {
+	if count == 1 {
+		return "Synced 1 profile"
+	}
+	return fmt.Sprintf("Synced %d profiles", count)
+}
+
+func (ui *nativeUI) sendProgress(update dashboardUpdate) {
+	if ui.syncProgress == nil {
+		return
+	}
+	select {
+	case <-ui.syncProgress:
+	default:
+	}
+	select {
+	case ui.syncProgress <- update:
+	default:
+	}
+	if ui.ctx.Err() == nil && ui.invalidate != nil {
+		ui.invalidate()
+	}
+}
+
+func (ui *nativeUI) clearProgress() {
+	if ui.syncProgress == nil {
+		return
+	}
+	select {
+	case <-ui.syncProgress:
+	default:
+	}
+}
+
+func (ui *nativeUI) startSyncAll() {
+	if ui.busy != "" {
+		return
+	}
+	targets := make([]profileRef, 0, len(ui.data.Accounts))
+	for _, p := range ui.data.Accounts {
+		if p.Enabled {
+			targets = append(targets, p.ref())
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+	ui.err = ""
+	ui.poll = nil
+	ui.startup = ""
+	ui.accounts.notice = ""
+	ui.clearProgress()
+	ui.busy = syncBusyLabel(0, len(targets))
+	go func() {
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		var update dashboardUpdate
+		var done, failed int
+		var lastErr, readErr error
+		total := len(targets)
+		for _, ref := range targets {
+			wg.Add(1)
+			go func(ref profileRef) {
+				defer wg.Done()
+				if ui.ctx.Err() != nil {
+					return
+				}
+				var checkErr error
+				args := (action{Action: "check", ID: ref.id, Provider: ref.provider}).arguments()
+				if args == nil {
+					checkErr = errors.New("unavailable")
+				} else {
+					_, checkErr = ui.run(ui.ctx, args)
+				}
+				if ui.ctx.Err() != nil {
+					return
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				done++
+				if checkErr != nil {
+					failed++
+					lastErr = checkErr
+				}
+				data, err := ui.readDashboard()
+				readErr = err
+				if err == nil {
+					update.data = data
+				}
+				if done < total {
+					ui.sendProgress(dashboardUpdate{data: update.data, busy: syncBusyLabel(done, total)})
+				}
+			}(ref)
+		}
+		wg.Wait()
+		if ui.ctx.Err() == nil {
+			switch {
+			case readErr != nil:
+				update.err = errors.New("Could not read ZAI data. Check the ZAI installation and refresh.")
+			case failed == total:
+				update.err = errors.New((accountRequest{kind: "check"}).failure(lastErr))
+			case failed > 0:
+				update.err = fmt.Errorf("Synced %d of %d profiles (%d failed).", total-failed, total, failed)
+			default:
+				update.notice = syncedNotice(total)
+			}
+		}
+		ui.clearProgress()
+		ui.sendUpdate(update)
+	}()
+}
+
 func (ui *nativeUI) applyUpdate(update dashboardUpdate) {
 	ui.busy, ui.err = "", ""
 	ui.stale = false
 	ui.nextPoll = time.Time{}
 	ui.startup = update.startup
+	ui.clearProgress()
 	if update.paths != nil {
 		ui.paths = update.paths
 	}
 	if update.err != nil {
 		ui.err = update.err.Error()
+	} else if update.notice != "" {
+		ui.accounts.notice = update.notice
+		ui.accounts.noticeUntil = time.Now().Add(4 * time.Second)
 	}
 	if update.accountAction {
 		ui.finishAccount(update)
@@ -210,6 +339,27 @@ func (ui *nativeUI) applyUpdate(update dashboardUpdate) {
 	ui.applySnapshot(update)
 	if update.show != nil {
 		update.show()
+	}
+	if ui.syncOnStart {
+		ui.syncOnStart = false
+		if update.err == nil && ui.busy == "" && ui.accounts.dialog == nil && ui.ctx.Err() == nil {
+			ui.startSyncAll()
+			if ui.busy != "" {
+				return
+			}
+		}
+	}
+	if update.autoCheck.id != "" && ui.busy == "" && ui.accounts.dialog == nil && ui.ctx.Err() == nil {
+		enabled := true
+		for _, p := range ui.data.Accounts {
+			if p.ref() == update.autoCheck {
+				enabled = p.Enabled
+				break
+			}
+		}
+		if enabled {
+			ui.start(action{Action: "check", ID: update.autoCheck.id, Provider: update.autoCheck.provider})
+		}
 	}
 }
 
@@ -284,12 +434,16 @@ func (ui *nativeUI) handleClicks(gtx layout.Context) {
 	}
 	if ui.busy != "" || previous != ui.selected {
 		ui.refresh.Clicked(gtx)
+		ui.syncAll.Clicked(gtx)
 		ui.check.Clicked(gtx)
 		ui.next.Clicked(gtx)
 		return
 	}
 	if ui.refresh.Clicked(gtx) {
 		ui.start(action{Action: "snapshot"})
+	}
+	if ui.syncAll.Clicked(gtx) {
+		ui.startSyncAll()
 	}
 	if p := ui.selectedAccount(); p != nil {
 		if ui.check.Clicked(gtx) && p.Enabled {
@@ -312,6 +466,14 @@ func (ui *nativeUI) frame(gtx layout.Context) {
 	case update := <-ui.result:
 		ui.applyUpdate(update)
 	default:
+		select {
+		case progress := <-ui.syncProgress:
+			if ui.busy != "" {
+				ui.busy = progress.busy
+				ui.applySnapshot(progress)
+			}
+		default:
+		}
 	}
 	ui.pollCached(gtx)
 	header := gtx
@@ -421,12 +583,20 @@ func (ui *nativeUI) toolbar(gtx layout.Context) layout.Dimensions {
 		gtx.Execute(op.InvalidateCmd{At: ui.accounts.noticeUntil})
 		status = row(5, glyph(ui.icons.done, 16, ui.green), ui.label(ui.accounts.notice, 13, ui.green))
 	}
+	hasEnabled := false
+	for _, p := range ui.data.Accounts {
+		if p.Enabled {
+			hasEnabled = true
+			break
+		}
+	}
 	items := []layout.FlexChild{
 		layout.Rigid(ui.strong("Profiles", 21, ui.theme.Fg)),
 		layout.Rigid(ui.badge(count, ui.muted, ui.bar)),
 		layout.Flexed(1, align(layout.E, status)),
 		layout.Rigid(ui.search),
 		layout.Rigid(ui.button(&ui.refresh, ui.icons.refresh, "Refresh", false, ui.busy == "")),
+		layout.Rigid(ui.button(&ui.syncAll, ui.icons.usage, "Sync all", false, ui.busy == "" && hasEnabled)),
 	}
 	if gtx.Constraints.Max.X >= gtx.Dp(900) {
 		items = append(items, layout.Rigid(ui.button(&ui.proxyOpen, ui.icons.key, "Proxy manager", false, ui.busy == "")))

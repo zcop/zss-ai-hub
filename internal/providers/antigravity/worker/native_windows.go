@@ -17,6 +17,7 @@ func prepare(cmd *exec.Cmd, home, temp string) {
 		root = os.Getenv("WINDIR")
 	}
 	cmd.Env = []string{"HOME=" + home, "USERPROFILE=" + home,
+		"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1",
 		"APPDATA=" + filepath.Join(home, "AppData", "Roaming"),
 		"LOCALAPPDATA=" + filepath.Join(home, "AppData", "Local"),
 		"PATH=" + filepath.Join(root, "System32") + ";" + root,

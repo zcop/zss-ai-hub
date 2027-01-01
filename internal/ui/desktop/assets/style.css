@@ -130,8 +130,7 @@ small {
   stroke-width: 3.3;
 }
 .icon.agy {
-  stroke-width: 3.1;
-  color: var(--blue);
+  object-fit: contain;
 }
 .icon.codex {
   color: var(--ink);

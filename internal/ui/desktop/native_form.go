@@ -158,6 +158,9 @@ func (ui *nativeUI) formView(gtx layout.Context) layout.Dimensions {
 		}
 		if d.needsName() {
 			label, hint := "Profile name", "e.g. work"
+			if d.optionalName() {
+				label, hint = "Name (optional)", "Uses account email if left blank"
+			}
 			if d.kind == "remove" {
 				label, hint = "Type the profile name to confirm removal", "Profile name"
 			}

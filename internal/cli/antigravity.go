@@ -60,10 +60,16 @@ func (c agyCommands) run(ctx context.Context, command string, args []string, t m
 			}
 		}
 	case "login", "relogin":
-		if name == "" || strings.HasPrefix(name, "-") {
-			return unsupported
+		flags := args
+		if command == "login" && (name == "" || strings.HasPrefix(name, "-")) {
+			name = ""
+		} else {
+			if name == "" || strings.HasPrefix(name, "-") {
+				return unsupported
+			}
+			flags = args[1:]
 		}
-		for _, flag := range args[1:] {
+		for _, flag := range flags {
 			switch {
 			case flag == "--no-browser" && !noBrowser:
 				noBrowser = true

@@ -37,7 +37,7 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
-	case "/", "/app.js", "/dashboard.js", "/profiles.js", "/views.js", "/dialogs.js", "/style.css", "/dashboard.css", "/profiles.css", "/quota.css", "/dialogs.css", "/narrow.css", "/mark.svg":
+	case "/", "/app.js", "/dashboard.js", "/profiles.js", "/views.js", "/dialogs.js", "/style.css", "/dashboard.css", "/profiles.css", "/quota.css", "/dialogs.css", "/narrow.css", "/mark.svg", "/antigravity.svg", "/antigravity.png":
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
@@ -57,8 +57,10 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			kind = "text/html; charset=utf-8"
 		case "/style.css", "/dashboard.css", "/profiles.css", "/quota.css", "/dialogs.css", "/narrow.css":
 			kind = "text/css; charset=utf-8"
-		case "/mark.svg":
+		case "/mark.svg", "/antigravity.svg":
 			kind = "image/svg+xml"
+		case "/antigravity.png":
+			kind = "image/png"
 		}
 		w.Header().Set("Content-Type", kind)
 		w.Write(data)

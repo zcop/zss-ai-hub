@@ -36,6 +36,7 @@ type GeminiRequest struct {
 	Answer          string
 	AnswerID        string
 	AnswerSignature string
+	CancelDecision  bool
 	Raw             map[string]any
 }
 
@@ -89,6 +90,12 @@ func ParseGeminiRequest(path string, body []byte) (GeminiRequest, error) {
 		if answer, answerID, found := functionAnswer(parts); found {
 			return GeminiRequest{Conversation: conversation, Model: modelMatch[1], Answer: answer, AnswerID: answerID,
 				AnswerSignature: geminiFunctionSignature(contents, i, answerID), Raw: raw}, nil
+		}
+		if i == end-1 {
+			if answerID, found := functionAnswerError(parts); found {
+				return GeminiRequest{Conversation: conversation, Model: modelMatch[1], AnswerID: answerID,
+					AnswerSignature: geminiFunctionSignature(contents, i, answerID), CancelDecision: true, Raw: raw}, nil
+			}
 		}
 		if len(parts) != 1 {
 			return GeminiRequest{}, errors.New("AGY multipart content is not supported by the local relay")
@@ -177,6 +184,32 @@ func functionAnswer(parts []any) (string, string, bool) {
 	}
 	answerID, _ := response["id"].(string)
 	return answer, answerID, true
+}
+
+// functionAnswerError detects an ask_question functionResponse on the current
+// turn that carries an error or omits output, so the gateway cancels or denies
+// the pending decision instead of re-reading an earlier user prompt.
+func functionAnswerError(parts []any) (string, bool) {
+	if len(parts) != 1 {
+		return "", false
+	}
+	part, ok := parts[0].(map[string]any)
+	if !ok {
+		return "", false
+	}
+	response, ok := part["functionResponse"].(map[string]any)
+	if !ok || response["name"] != "ask_question" {
+		return "", false
+	}
+	body, ok := response["response"].(map[string]any)
+	if !ok {
+		return "", false
+	}
+	if output, ok := body["output"].(string); ok && strings.TrimSpace(output) != "" {
+		return "", false
+	}
+	answerID, _ := response["id"].(string)
+	return answerID, true
 }
 
 func geminiFunctionSignature(contents []any, answerIndex int, answerID string) string {
@@ -293,7 +326,20 @@ func (s *GeminiStream) Event(event worker.Event, final bool) error {
 		}
 		args := map[string]any{"questions": event.Questions}
 		if event.Kind == "permission" {
-			args = map[string]any{"detail": event.Detail, "tool": event.ToolName}
+			prompt := strings.TrimSpace(event.Detail)
+			if prompt == "" {
+				name := strings.TrimSpace(event.ToolName)
+				if name == "" {
+					name = "this tool"
+				}
+				prompt = "Allow one use of tool: " + name
+			}
+			args = map[string]any{
+				"questions": []worker.Question{{
+					Question: prompt,
+					Options:  []string{"Allow once", "Deny"},
+				}},
+			}
 		}
 		parts = []map[string]any{{"functionCall": map[string]any{"name": "ask_question", "id": callID.String(), "args": args},
 			"thoughtSignature": base64.StdEncoding.EncodeToString(callID[:])}}

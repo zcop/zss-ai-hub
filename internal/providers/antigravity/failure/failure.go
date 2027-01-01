@@ -95,6 +95,8 @@ func explanation(s string) string {
 	case strings.HasPrefix(s, "not signed in;"), strings.HasPrefix(s, "invalid_grant:"),
 		strings.HasPrefix(s, `oauth2: "invalid_grant"`):
 		return "auth_required"
+	case strings.Contains(s, "not eligible for antigravity"):
+		return "ineligible"
 	case strings.HasPrefix(s, "print timeout after "):
 		return "timeout"
 	case strings.HasPrefix(s, "request failed:"), strings.HasPrefix(s, "post \""), strings.HasPrefix(s, "get \""),

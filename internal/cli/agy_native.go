@@ -2,11 +2,8 @@ package cli
 
 import (
 	"context"
-	cryptorand "crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -17,10 +14,10 @@ import (
 	agyrelay "zss.local/zai/internal/relay/antigravity"
 )
 
-// agyNativeLaunch keeps the native AGY terminal as the frontend. ZAI only
-// supplies a short-lived loopback Gemini gateway in the child environment.
-// The worker side of that gateway uses private profile homes and never
-// inherits these gateway variables.
+// agyNativeLaunch keeps the native AGY terminal as both the frontend and tool
+// executor. ZAI supplies a short-lived loopback CloudCode proxy via
+// CLOUD_CODE_URL so native tool calls, approvals, PATH, and model discovery
+// stay untouched while requests authenticate with the active ZAI profile.
 func agyNativeLaunch(ctx context.Context, args []string, terminal manager.Terminal) error {
 	if terminal.In == nil {
 		return errors.New("native Antigravity launch needs an input terminal")
@@ -38,33 +35,23 @@ func agyNativeLaunch(ctx context.Context, args []string, terminal manager.Termin
 		return err
 	}
 	defer m.Close()
-	workspace, err := os.Getwd()
+	listener, err := agyrelay.ListenCloudCodeProxy()
 	if err != nil {
-		return err
+		return fmt.Errorf("cannot start the local Antigravity proxy: %w", err)
 	}
-	listener, err := agyrelay.ListenGeminiGateway()
-	if err != nil {
-		return fmt.Errorf("cannot start the local Antigravity gateway: %w", err)
-	}
-	token, err := gatewayToken()
-	if err != nil {
-		_ = listener.Close()
-		return err
-	}
-	backend := agyrelay.NewManagerGeminiBackend(m, workspace)
-	defer backend.Close()
+	proxy := agyrelay.NewCloudCodeProxy(m)
 	gatewayCtx, stopGateway := context.WithCancel(ctx)
 	defer stopGateway()
 	serverDone := make(chan error, 1)
 	go func() {
-		serverDone <- agyrelay.ServeGeminiGateway(gatewayCtx, listener, backend, token)
+		serverDone <- agyrelay.ServeCloudCodeProxy(gatewayCtx, listener, proxy)
 	}()
 
 	cmd := exec.Command(real, args...)
 	cmd.Stdin = terminal.In
 	cmd.Stdout = terminal.Out
 	cmd.Stderr = terminal.Err
-	cmd.Env = gatewayEnvironment(os.Environ(), listener.Addr().String(), token)
+	cmd.Env = cloudCodeEnvironment(os.Environ(), listener.Addr().String())
 	processDone := make(chan error, 1)
 	go func() { processDone <- cmd.Run() }()
 
@@ -87,9 +74,6 @@ func agyNativeLaunch(ctx context.Context, args []string, terminal manager.Termin
 		}
 		processErr = <-processDone
 	}
-	// ServeGeminiGateway closes the listener during shutdown. If the native
-	// process returned first, wait for its goroutine before releasing manager
-	// state and profile workers.
 	if gatewayCtx.Err() == nil {
 		stopGateway()
 	}
@@ -101,30 +85,18 @@ func agyNativeLaunch(ctx context.Context, args []string, terminal manager.Termin
 	return processErr
 }
 
-func gatewayToken() (string, error) {
-	raw := make([]byte, 32)
-	if _, err := io.ReadFull(cryptorand.Reader, raw); err != nil {
-		return "", errors.New("cannot create an Antigravity gateway token")
-	}
-	return hex.EncodeToString(raw), nil
-}
-
-func gatewayEnvironment(base []string, address, token string) []string {
-	// Strip inherited gateway values first. This avoids nesting a stale relay
-	// when a user starts AGY from another ZAI-managed terminal.
-	filtered := make([]string, 0, len(base)+2)
+func cloudCodeEnvironment(base []string, address string) []string {
+	// Strip inherited proxy/gateway overrides so nested launches never chain.
+	filtered := make([]string, 0, len(base)+1)
 	for _, item := range base {
 		key := item
 		if i := strings.IndexByte(item, '='); i >= 0 {
 			key = item[:i]
 		}
-		if key == "AGY_LLM_GATEWAY_URL" || key == "AGY_LLM_GATEWAY_API_KEY" {
+		if key == "CLOUD_CODE_URL" || key == "AGY_LLM_GATEWAY_URL" || key == "AGY_LLM_GATEWAY_API_KEY" {
 			continue
 		}
 		filtered = append(filtered, item)
 	}
-	return append(filtered,
-		"AGY_LLM_GATEWAY_URL=http://"+address,
-		"AGY_LLM_GATEWAY_API_KEY="+token,
-	)
+	return append(filtered, "CLOUD_CODE_URL=http://"+address)
 }

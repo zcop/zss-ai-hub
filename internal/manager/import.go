@@ -107,10 +107,16 @@ func (m *Manager) Login(ctx context.Context, name string, deviceAuth bool, termi
 
 // LoginProfile returns the newly registered identity for dashboard selection.
 // A subsequent lookup by name could select a different profile after a rename.
+// For Antigravity, an empty name defaults to the signed-in account's email.
 func (m *Manager) LoginProfile(ctx context.Context, name string, deviceAuth bool, terminal Terminal) (Profile, error) {
 	adapter, ok := m.provider.(provider.SignIn)
 	if !ok {
 		return Profile{}, errors.New("this provider does not support interactive sign-in")
+	}
+	if name == "" && m.provider.ID() == "antigravity" {
+		return m.stageAutoName(ctx, func(home string) error {
+			return adapter.Login(ctx, home, deviceAuth, terminal)
+		})
 	}
 	if err := m.available(name); err != nil {
 		return Profile{}, err
@@ -120,8 +126,95 @@ func (m *Manager) LoginProfile(ctx context.Context, name string, deviceAuth bool
 	})
 }
 
+func (m *Manager) stageAutoName(ctx context.Context, populate func(string) error) (Profile, error) {
+	dir := m.profileDirectory()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return Profile{}, err
+	}
+	staging, err := os.MkdirTemp(dir, ".stage-")
+	if err != nil {
+		return Profile{}, err
+	}
+	defer os.RemoveAll(staging)
+	if err := populate(staging); err != nil {
+		return Profile{}, err
+	}
+	r := m.newRecord("", staging)
+	raw, err := m.inspect(&r)
+	if err != nil {
+		return Profile{}, fmt.Errorf("could not validate staged credentials: %w", err)
+	}
+	email := ""
+	if idAdapter, ok := m.provider.(provider.Identity); ok {
+		if info, err := idAdapter.ParseIdentity(raw, r.AuthMode); err == nil {
+			email = strings.ToLower(strings.TrimSpace(info.Email))
+		}
+	}
+	name, err := m.allocateEmailName(ctx, email)
+	if err != nil {
+		return Profile{}, err
+	}
+	r.Name = name
+	target := filepath.Join(dir, "profile-"+strings.ToLower(rand.Text()))
+	if _, err := os.Lstat(target); err == nil {
+		return Profile{}, fmt.Errorf("profile directory %q already exists", name)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return Profile{}, err
+	}
+	var installationID string
+	installationID = m.readInstallationID(staging)
+	if _, ok := m.provider.(provider.Worker); ok {
+		rel, err := filepath.Rel(staging, r.credential)
+		if err != nil || !filepath.IsLocal(rel) {
+			return Profile{}, ErrInvalidCredentials
+		}
+		r.credential = filepath.Join(target, rel)
+	} else {
+		r.credential = m.provider.CredentialPath(target)
+	}
+	r.home = target
+	return m.publish(ctx, r, staging, "", installationID)
+}
+
+func (m *Manager) allocateEmailName(ctx context.Context, email string) (string, error) {
+	base := strings.ToLower(strings.TrimSpace(email))
+	if !profileName.MatchString(base) || strings.Contains(base, "..") || strings.HasSuffix(base, ".") {
+		base = "agy-" + strings.ToLower(rand.Text()[:8])
+	}
+	local, domain, isEmail := strings.Cut(base, "@")
+	candidate := base
+	for n := 2; n < 1000; n++ {
+		var exists bool
+		err := m.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM profiles WHERE provider=? AND name=?)", m.provider.ID(), candidate).Scan(&exists)
+		if err != nil {
+			return "", err
+		}
+		if !exists {
+			return candidate, nil
+		}
+		suffix := fmt.Sprintf("-%d", n)
+		if isEmail {
+			trimLocal := local
+			if maxLocal := 64 - len(suffix); maxLocal > 0 && len(trimLocal) > maxLocal {
+				trimLocal = trimLocal[:maxLocal]
+			}
+			candidate = trimLocal + suffix + "@" + domain
+		} else {
+			trimBase := base
+			if maxBase := 64 - len(suffix); maxBase > 0 && len(trimBase) > maxBase {
+				trimBase = trimBase[:maxBase]
+			}
+			candidate = trimBase + suffix
+		}
+		if !profileName.MatchString(candidate) {
+			candidate = "agy-" + strings.ToLower(rand.Text()[:8])
+		}
+	}
+	return "", errors.New("could not allocate a unique profile name")
+}
+
 func (m *Manager) available(name string) error {
-	if !profileName.MatchString(name) {
+	if !profileName.MatchString(name) || strings.Contains(name, "..") || strings.HasSuffix(name, ".") {
 		return errProfileName
 	}
 	var exists bool
@@ -159,6 +252,9 @@ func (m *Manager) stage(ctx context.Context, name, source string, expected []byt
 		return Profile{}, err
 	}
 	target := filepath.Join(dir, name)
+	if strings.ContainsAny(name, "@.+") {
+		target = filepath.Join(dir, "profile-"+strings.ToLower(rand.Text()))
+	}
 	// Renaming a profile leaves its physical home in place. A new login
 	// with the old name must get a distinct path, even if the original
 	// directory is temporarily missing. Never adopt an unregistered path.

@@ -57,6 +57,9 @@ func (d *profileDialog) targetPresent(s nativeWindowSnapshot) bool {
 
 func (d *profileDialog) adding() bool          { return d.kind == "login" || d.kind == "import" }
 func (d *profileDialog) choosesProvider() bool { return d.adding() || d.kind == "provider-path" }
+func (d *profileDialog) optionalName() bool {
+	return d.kind == "login" && d.provider == "antigravity"
+}
 func (d *profileDialog) needsName() bool {
 	return d.adding() || d.kind == "rename" || d.kind == "remove"
 }
@@ -170,18 +173,19 @@ func (d *profileDialog) request(s nativeWindowSnapshot) (accountRequest, string)
 			return a, "Type the selected profile name exactly to confirm removal."
 		}
 	} else if d.needsName() {
-		if a.name == "" {
+		if d.optionalName() && strings.TrimSpace(a.name) == "" {
+			a.name = ""
+		} else if a.name == "" {
 			return a, "Enter a profile name."
-		}
-		if !validName.MatchString(a.name) {
-			return a, "Start with a lowercase letter or digit. Use up to 64 lowercase letters, digits, hyphens or underscores."
-		}
-		if d.kind == "rename" && a.name == d.targetName {
+		} else if !validName.MatchString(a.name) || strings.Contains(a.name, "..") || strings.HasSuffix(a.name, ".") {
+			return a, "Start with a lowercase letter or digit. Use up to 64 lowercase letters, digits, hyphens or underscores, or a valid email."
+		} else if d.kind == "rename" && a.name == d.targetName {
 			return a, "Choose a different name."
-		}
-		for _, p := range s.Accounts {
-			if p.Provider == a.provider && p.Name == a.name {
-				return a, "This provider already has a profile with that name."
+		} else {
+			for _, p := range s.Accounts {
+				if p.Provider == a.provider && p.Name == a.name {
+					return a, "This provider already has a profile with that name."
+				}
 			}
 		}
 	}
