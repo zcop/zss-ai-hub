@@ -71,6 +71,7 @@ func privateEnvironment(home string) []string {
 		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"),
 		"XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache")}
 	if runtime.GOOS == "windows" {
+		env = append(env, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1")
 		env = append(env, "USERPROFILE="+home, "APPDATA="+filepath.Join(home, "AppData", "Roaming"), "LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"))
 	}
 	for _, key := range []string{"PATH", "SystemRoot", "TEMP", "TMP"} {
